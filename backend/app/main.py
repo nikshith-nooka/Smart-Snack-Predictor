@@ -1,0 +1,154 @@
+"""Smart Snack Predictor API. Run: uvicorn app.main:app  (from backend/)"""
+import io
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pandas as pd
+import zxingcpp
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, UnidentifiedImageError
+
+from app.catalogue import NUTRIENTS, Catalogue, allergy_conflicts
+from app.models import MoodModel, NutriScoreModel
+from app.schemas import CompareRequest, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
+
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+state: dict = {}
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    model = NutriScoreModel()
+    state.update(model=model, mood=MoodModel(), cat=Catalogue(model))
+    yield
+    state.clear()
+
+
+app = FastAPI(title="Smart Snack Predictor", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+                   allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
+def nutrients_of(row: pd.Series) -> dict:
+    return {n: None if pd.isna(row[n]) else round(float(row[n]), 2) for n in NUTRIENTS}
+
+
+def summary(row: pd.Series) -> dict:
+    """Compact product card."""
+    grade = row["nutriscore_grade"]
+    return {
+        "code": row["code"], "name": row["name"], "brand": row["brand"], "image_url": row["image_url"] or None,
+        "subgroup": row["subgroup"], "nutrients": nutrients_of(row),
+        "predicted_grade": row["predicted_grade"], "health_score": int(row["health_score"]),
+        "official_grade": grade.upper() if isinstance(grade, str) else None,
+    }
+
+
+def detail(row: pd.Series, profile: Profile) -> dict:
+    cat: Catalogue = state["cat"]
+    diets, allergies = profile.dietaryPreferences, profile.allergies
+    return {
+        **summary(row),
+        "ingredients": row["ingredients"],
+        "diet": {"vegan": bool(row["vegan"]), "vegetarian": bool(row["vegetarian"]), "gluten_free": bool(row["gluten_free"])},
+        "allergens_declared": [t.split(":", 1)[-1] for t in row["allergens"].split(",") if t],
+        "allergy_conflicts": allergy_conflicts(row, allergies),
+        "prediction": state["model"].predict(nutrients_of(row)),
+        "alternatives": [summary(r) for _, r in cat.alternatives(row, diets, allergies).iterrows()],
+        "variations": [summary(r) for _, r in cat.variations(row, diets, allergies).iterrows()],
+        "source": f"Open Food Facts, product {row['code']} (ODbL)",
+    }
+
+
+@app.get("/api/health")
+def health():
+    cat: Catalogue = state["cat"]
+    return {"status": "ok", "model_version": state["model"].version, "products": len(cat.df), "whole_foods": len(cat.foods)}
+
+
+@app.get("/api/snacks")
+def search(q: str = Query(min_length=2, max_length=80), limit: int = Query(20, ge=1, le=50)):
+    return [summary(r) for _, r in state["cat"].search(q, limit).iterrows()]
+
+
+@app.post("/api/snacks/{code}")
+def product(code: str, profile: Profile | None = None):
+    row = state["cat"].get(code)
+    if row is None:
+        raise HTTPException(404, f"No product with barcode {code} in the local catalogue")
+    return detail(row, profile or Profile())
+
+
+@app.post("/api/predict")
+def predict(req: PredictRequest):
+    return {"name": req.name, "nutrients": req.nutrients.model_dump(), "prediction": state["model"].predict(req.nutrients.model_dump())}
+
+
+@app.post("/api/compare")
+def compare(req: CompareRequest):
+    out = []
+    for item in req.items:
+        if item.code:
+            row = state["cat"].get(item.code)
+            if row is None:
+                raise HTTPException(404, f"No product with barcode {item.code}")
+            name, nutrients = row["name"], nutrients_of(row)
+        else:
+            name, nutrients = item.name or "Custom snack", item.nutrients.model_dump()
+        out.append({"code": item.code, "name": name, "nutrients": nutrients, "prediction": state["model"].predict(nutrients)})
+    best = max(range(len(out)), key=lambda i: out[i]["prediction"]["score"])
+    return {"items": out, "best_index": best}
+
+
+@app.post("/api/recommend")
+def recommend(req: RecommendRequest):
+    cat: Catalogue = state["cat"]
+    p = req.profile
+    rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, craving=req.craving,
+                         activity=req.activity, mood=req.mood or "", limit=req.limit, seed=req.seed)
+    return {
+        "items": [summary(r) for _, r in rows.iterrows()],
+        "rules_applied": cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "", p.goals),
+        "ranking": "70% model health score + 30% rule-based preferences",
+    }
+
+
+@app.post("/api/scan")
+async def scan(image: UploadFile = File(...)):
+    data = await image.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(413, "Image larger than 8 MB")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(415, "Not a readable image")
+    codes = list(dict.fromkeys(r.text for r in zxingcpp.read_barcodes(img) if r.text.isdigit()))
+    if not codes:
+        raise HTTPException(422, "No barcode found. Try a sharper, closer photo of the barcode, or type the number.")
+    cat: Catalogue = state["cat"]
+    return {"barcodes": codes, "products": [summary(cat.get(c)) for c in codes if cat.get(c) is not None]}
+
+
+@app.post("/api/pantry")
+def pantry(req: PantryRequest):
+    items, unmatched = state["cat"].pantry(req.items, req.profile.allergies)
+    return {"items": items, "unmatched": unmatched,
+            "note": "Combined nutrition assumes equal weights of each ingredient. Grades come from a model trained on packaged snacks."}
+
+
+@app.post("/api/mood")
+def mood(req: MoodRequest):
+    m = state["mood"].predict(req.text)
+    p = req.profile
+    rows = state["cat"].recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals,
+                                  mood=m["mood"], limit=1, seed=req.seed)
+    return {**m, "suggestion": summary(rows.iloc[0]) if len(rows) else None,
+            "rules_applied": state["cat"].applied_rules(p.dietaryPreferences, p.allergies, mood=m["mood"], goals=p.goals)}
+
+
+if FRONTEND_DIST.exists():  # production: serve the built frontend from the same origin
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

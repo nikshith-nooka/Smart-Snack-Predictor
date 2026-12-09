@@ -1,0 +1,76 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+Diet = Literal["None", "Vegetarian", "Vegan", "Gluten-Free", "Keto"]
+Goal = Literal["Lose Weight", "Maintain Weight", "Gain Muscle", "Eat Healthier"]
+Mood = Literal["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Calm"]
+
+
+class Nutrients(BaseModel):
+    """Per 100 g, as printed on a nutrition label."""
+    energy_kcal: float = Field(ge=0, le=900)
+    fat: float = Field(ge=0, le=100)
+    saturated_fat: float = Field(ge=0, le=100)
+    carbohydrates: float = Field(ge=0, le=100)
+    sugars: float = Field(ge=0, le=100)
+    fiber: float | None = Field(default=None, ge=0, le=100)
+    proteins: float = Field(ge=0, le=100)
+    salt: float = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.saturated_fat > self.fat:
+            raise ValueError("saturated_fat cannot exceed fat")
+        if self.sugars > self.carbohydrates:
+            raise ValueError("sugars cannot exceed carbohydrates")
+        if self.fat + self.carbohydrates + self.proteins + self.salt + (self.fiber or 0) > 105:
+            raise ValueError("macronutrients add up to more than 100 g per 100 g")
+        return self
+
+
+class Profile(BaseModel):
+    dietaryPreferences: list[Diet] = Field(default_factory=list, max_length=5)
+    allergies: list[str] = Field(default_factory=list, max_length=20)
+    goals: list[Goal] = Field(default_factory=list, max_length=4)
+
+
+class PredictRequest(BaseModel):
+    name: str = Field(default="Your snack", max_length=120)
+    nutrients: Nutrients
+
+
+class CompareItem(BaseModel):
+    code: str | None = Field(default=None, max_length=32)
+    name: str | None = Field(default=None, max_length=120)
+    nutrients: Nutrients | None = None
+
+    @model_validator(mode="after")
+    def one_source(self):
+        if (self.code is None) == (self.nutrients is None):
+            raise ValueError("give either a barcode or nutrients")
+        return self
+
+
+class CompareRequest(BaseModel):
+    items: list[CompareItem] = Field(min_length=2, max_length=4)
+
+
+class RecommendRequest(BaseModel):
+    profile: Profile = Field(default_factory=Profile)
+    craving: str = Field(default="", max_length=200)
+    activity: str = Field(default="", max_length=200)
+    mood: Mood | None = None
+    limit: int = Field(default=5, ge=1, le=20)
+    seed: int = Field(default=0, ge=0)
+
+
+class PantryRequest(BaseModel):
+    items: list[str] = Field(min_length=1, max_length=30)
+    profile: Profile = Field(default_factory=Profile)
+
+
+class MoodRequest(BaseModel):
+    text: str = Field(min_length=3, max_length=2000)
+    profile: Profile = Field(default_factory=Profile)
+    seed: int = Field(default=0, ge=0)
