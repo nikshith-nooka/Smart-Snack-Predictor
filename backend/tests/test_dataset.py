@@ -50,7 +50,8 @@ def test_finalize_dedupes_and_flags():
         off_row("3", "Crisps", grade="not-applicable", fat=30, fiber=None),
     ])
     out = finalize_off(df)
-    assert out["code"].tolist() == ["1", "3"]
+    assert out["code"].tolist() == ["1", "2", "3"]
+    assert out["duplicate"].tolist() == [False, True, False]  # kept for lookup, excluded from training
     assert out["vegan"].all() and out["vegetarian"].all()
-    assert pd.isna(out.loc[1, "nutriscore_grade"])  # non a-e grades become missing, not a label
+    assert pd.isna(out.loc[2, "nutriscore_grade"])  # non a-e grades become missing, not a label
     assert set(NUTRIENTS) <= set(out.columns)
