@@ -19,6 +19,9 @@ RAW, PROCESSED = DATA / "raw", DATA / "processed"
 # Canonical nutrient columns (per 100 g) used everywhere: dataset, model, API.
 NUTRIENTS = ["energy_kcal", "fat", "saturated_fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
 REQUIRED = [n for n in NUTRIENTS if n != "fiber"]  # fiber is often missing; the model imputes it
+# Optional Nutri-Score input (% fruit, vegetables, legumes). Sparse in Open Food Facts; NaN when absent.
+FVL = "fruits_veg_legumes"
+FEATURES = NUTRIENTS + [FVL]
 
 OFF_NUTRIENT_COLS = {
     "energy-kcal_100g": "energy_kcal",
@@ -33,7 +36,8 @@ OFF_NUTRIENT_COLS = {
 OFF_TEXT_COLS = [
     "code", "product_name", "brands", "categories_tags", "pnns_groups_1", "pnns_groups_2",
     "labels_tags", "ingredients_analysis_tags", "allergens", "traces_tags", "ingredients_text",
-    "nutriscore_grade", "image_small_url", "image_url", "countries_tags",
+    "nutriscore_grade", "image_small_url", "image_url", "countries_tags", "serving_quantity",
+    "fruits-vegetables-legumes_100g",
 ]
 SNACK_GROUPS = {"Sugary snacks", "Salty snacks"}
 GRADES = list("abcde")
@@ -69,6 +73,12 @@ def has_tag(series: pd.Series, *tags: str) -> pd.Series:
     return series.fillna("").str.contains(pattern)
 
 
+def numeric_between(df: pd.DataFrame, col: str, lo: float, hi: float) -> pd.Series:
+    """Optional numeric column; values outside [lo, hi] (or a missing column) become NaN."""
+    x = pd.to_numeric(df[col], errors="coerce") if col in df else pd.Series(np.nan, index=df.index)
+    return x.where(x.between(lo, hi)).astype("float32")
+
+
 def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
     df = df.rename(columns=OFF_NUTRIENT_COLS)
     df = clean_nutrients(df)
@@ -99,6 +109,8 @@ def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
         "image_url": df["image_small_url"].fillna(df["image_url"]).fillna(""),
         "nutriscore_grade": df["nutriscore_grade"],
         **{n: df[n].astype("float32") for n in NUTRIENTS},
+        FVL: numeric_between(df, "fruits-vegetables-legumes_100g", 0, 100),
+        "serving_g": numeric_between(df, "serving_quantity", 1, 1000),
     })
     return out.reset_index(drop=True)
 
@@ -123,6 +135,7 @@ def build_snacks() -> pd.DataFrame:
 
 USDA_NUTRIENT_IDS = {1008: "energy_kcal", 1004: "fat", 1258: "saturated_fat", 1005: "carbohydrates",
                      2000: "sugars", 1079: "fiber", 1003: "proteins", 1093: "sodium_mg"}
+USDA_FVL_CATEGORIES = {"Fruits and Fruit Juices", "Vegetables and Vegetable Products", "Legumes and Legume Products"}
 # Categories that are not plausible pantry snack ingredients.
 USDA_EXCLUDED_CATEGORIES = {"Baby Foods", "Restaurant Foods", "Fast Foods", "Meals, Entrees, and Side Dishes",
                             "American Indian/Alaska Native Foods", "Spices and Herbs", "Fats and Oils"}
@@ -142,6 +155,8 @@ def build_whole_foods() -> pd.DataFrame:
     df = df[~df["category"].isin(USDA_EXCLUDED_CATEGORIES)]
     df = clean_nutrients(df)
     df[NUTRIENTS] = df[NUTRIENTS].astype("float32")
+    # Whole fruit, vegetables and pulses count fully towards the Nutri-Score fruit/veg/legumes component.
+    df[FVL] = np.where(df["category"].isin(USDA_FVL_CATEGORIES), 100.0, 0.0).astype("float32")
     print(f"whole foods: {len(df):,}")
     return df.rename(columns={"description": "name"}).reset_index(drop=True)
 
