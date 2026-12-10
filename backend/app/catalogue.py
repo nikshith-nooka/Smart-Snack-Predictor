@@ -43,13 +43,16 @@ FOCUS = re.compile(r"study|work|exam|focus|office|meeting|coding|reading")
 
 
 def allergen_tags(allergies: list[str]) -> tuple[set[str], list[str]]:
-    """Return (OFF tags, words with no tag mapping -> matched against ingredient text)."""
-    tags, unmapped = set(), []
+    """Return (OFF allergen tags, words matched against ingredient text).
+
+    Only ~11% of products declare allergen tags, so every allergy word is also searched in the
+    ingredient text. Substring matching over-excludes ("nut" hits "coconut"); that is deliberate."""
+    tags, words = set(), []
     for a in allergies:
         word = a.strip().lower().rstrip("s")
-        hit = [t for k, ts in ALLERGEN_TAGS.items() if k in word for t in ts]
-        tags.update(hit) if hit else unmapped.append(word)
-    return tags, [w for w in unmapped if len(w) >= 3]
+        tags.update(t for k, ts in ALLERGEN_TAGS.items() if k in word for t in ts)
+        words.append(word)
+    return tags, [w for w in words if len(w) >= 3]
 
 
 def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
@@ -57,7 +60,7 @@ def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
     declared = set(filter(None, (row["allergens"] + "," + row["traces"]).split(",")))
     found = [t.split(":", 1)[1].replace("-", " ") for t in sorted(tags & declared)]
     ingredients = row["ingredients"].lower()
-    found += [w for w in words if w in ingredients]
+    found += [w for w in words if w in ingredients and w not in " ".join(found)]
     return found
 
 
@@ -105,7 +108,7 @@ class Catalogue:
             m &= ~df["ingredients"].str.lower().str.contains(w, regex=False)
         return m
 
-    def applied_rules(self, diets, allergies, craving="", activity="", mood="", goals=()) -> list[str]:
+    def applied_rules(self, diets, allergies, craving="", activity="", mood="", goals=(), time_of_day=None) -> list[str]:
         rules = [f"Diet filter: {d}" for d in diets if d != "None"]
         if allergies:
             rules.append(f"Excluded products declaring: {', '.join(allergies)}")
@@ -118,11 +121,16 @@ class Catalogue:
             rules.append("Preferring lower energy density (goal)")
         if FOCUS.search(activity.lower()) or mood in {"Stressed", "Sad", "Tired"}:
             rules.append("Preferring lower sugar (activity / mood)")
+        if time_of_day == "morning":
+            rules.append("Morning: preferring higher fibre")
+        if time_of_day == "evening":
+            rules.append("Evening: preferring lighter snacks (lower energy density)")
         return rules
 
     # ---------- recommendation ----------
     def recommend(self, *, diets: list[str], allergies: list[str], goals: list[str], craving: str = "",
-                  activity: str = "", mood: str = "", limit: int = 5, seed: int = 0) -> pd.DataFrame:
+                  activity: str = "", mood: str = "", time_of_day: str | None = None, limit: int = 5,
+                  seed: int = 0) -> pd.DataFrame:
         df = self.df[self.constraint_mask(self.df, diets, allergies)]
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
@@ -140,8 +148,10 @@ class Catalogue:
             pref += 1 - df["energy_kcal"].clip(0, 600) / 600
         if FOCUS.search(a) or mood in {"Stressed", "Sad", "Tired"}:
             pref += 1 - df["sugars"].clip(0, 50) / 50
-        if mood == "Tired":
+        if mood == "Tired" or time_of_day == "morning":
             pref += df["fiber"].fillna(0).clip(0, 10) / 10
+        if time_of_day == "evening":
+            pref += 1 - df["energy_kcal"].clip(0, 600) / 600
         pref = pref / max(pref.max(), 1e-9) if pref.max() > 0 else pref
         rank = 0.7 * df["health_score"] / 100 + 0.3 * pref
 
