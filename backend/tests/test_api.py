@@ -8,6 +8,8 @@ import zxingcpp
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app.catalogue import ALLERGEN_WORDS
+
 BACKEND = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(
     not (BACKEND / "models" / "nutriscore.joblib").exists() or not (BACKEND / "data" / "processed" / "snacks.parquet").exists(),
@@ -138,8 +140,18 @@ def test_recommend_respects_constraints(client, cat):
     for it in items:
         row = cat.get(it["code"])
         assert row["vegan"] and "en:peanuts" not in row["allergens"] + row["traces"]
-        assert "peanut" not in row["ingredients"].lower()  # allergen tags are often missing
+        text = (row["ingredients"] + row["name"] + row["categories"]).lower()  # allergen tags are often missing
+        assert not [w for w in ALLERGEN_WORDS["en:peanuts"] if w in text]
     assert any("Vegan" in rule for rule in r.json()["rules_applied"])
+
+
+def test_mood_suggestions_respect_allergies_in_other_languages(client, cat):
+    for seed in range(15):
+        r = client.post("/api/mood", json={"text": "worried and stressed about work", "seed": seed,
+                                           "profile": {"allergies": ["Peanuts"]}}).json()
+        row = cat.get(r["suggestion"]["code"])
+        text = (row["ingredients"] + row["name"] + row["categories"]).lower()
+        assert not [w for w in ALLERGEN_WORDS["en:peanuts"] if w in text], row["name"]
 
 
 def test_recommend_validation(client):
