@@ -1,0 +1,143 @@
+{
+  "trained_at": "2026-12-10",
+  "features": [
+    "energy_kcal",
+    "fat",
+    "saturated_fat",
+    "carbohydrates",
+    "sugars",
+    "fiber",
+    "proteins",
+    "salt",
+    "fruits_veg_legumes"
+  ],
+  "fvl_fill_rate": 0.449621521181116,
+  "label": "nutriscore_grade (official Open Food Facts value)",
+  "split": {
+    "train": 235072,
+    "validation": 50373,
+    "test": 50373,
+    "seed": 42
+  },
+  "class_counts": {
+    "a": 9317,
+    "b": 7912,
+    "c": 32228,
+    "d": 100888,
+    "e": 185473
+  },
+  "validation": {
+    "logistic_regression": {
+      "accuracy": 0.8176006987870487,
+      "macro_f1": 0.7031399809424738,
+      "roc_auc_ovr_macro": 0.9577384171236007,
+      "within_one_grade": 0.9855478133126874,
+      "fit_seconds": 1.6
+    },
+    "random_forest": {
+      "accuracy": 0.9435411827764874,
+      "macro_f1": 0.8785408269992672,
+      "roc_auc_ovr_macro": 0.9938338444291454,
+      "within_one_grade": 0.9915629404641375,
+      "fit_seconds": 5.5
+    },
+    "hist_gradient_boosting": {
+      "accuracy": 0.9538046175530542,
+      "macro_f1": 0.8917706528278841,
+      "roc_auc_ovr_macro": 0.9949139263434246,
+      "within_one_grade": 0.991602644273718,
+      "fit_seconds": 11.7
+    }
+  },
+  "selected_model": "hist_gradient_boosting",
+  "test": {
+    "accuracy": 0.9539237289817958,
+    "macro_f1": 0.8908120419863323,
+    "roc_auc_ovr_macro": 0.9949766045857371,
+    "within_one_grade": 0.9909673833204296
+  },
+  "test_fvl_blanked": {
+    "accuracy": 0.9473726004010085,
+    "macro_f1": 0.8756639212539333,
+    "roc_auc_ovr_macro": 0.9936011509771496,
+    "within_one_grade": 0.9904512337958827
+  },
+  "test_per_class": {
+    "a": {
+      "precision": 0.8214747736093143,
+      "recall": 0.9084406294706724,
+      "f1-score": 0.8627717391304348,
+      "support": 1398.0
+    },
+    "b": {
+      "precision": 0.7232394366197183,
+      "recall": 0.8652064026958719,
+      "f1-score": 0.7878787878787878,
+      "support": 1187.0
+    },
+    "c": {
+      "precision": 0.8542823156225218,
+      "recall": 0.8913942904426976,
+      "f1-score": 0.8724438145373558,
+      "support": 4834.0
+    },
+    "d": {
+      "precision": 0.9562364718614719,
+      "recall": 0.9341835723253816,
+      "f1-score": 0.9450813918507872,
+      "support": 15133.0
+    },
+    "e": {
+      "precision": 0.9902099423474383,
+      "recall": 0.981596635634952,
+      "f1-score": 0.985884476534296,
+      "support": 27821.0
+    }
+  },
+  "test_confusion_matrix": {
+    "labels": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ],
+    "matrix": [
+      [
+        1270,
+        83,
+        39,
+        4,
+        2
+      ],
+      [
+        66,
+        1027,
+        79,
+        15,
+        0
+      ],
+      [
+        157,
+        181,
+        4309,
+        182,
+        5
+      ],
+      [
+        42,
+        125,
+        566,
+        14137,
+        263
+      ],
+      [
+        11,
+        4,
+        51,
+        446,
+        27309
+      ]
+    ]
+  }
+}
