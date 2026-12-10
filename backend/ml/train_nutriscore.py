@@ -40,6 +40,11 @@ def candidates() -> dict:
     }
 
 
+def labelled(df: pd.DataFrame) -> pd.DataFrame:
+    """Distinct products with an official grade (near-duplicate barcodes removed)."""
+    return df[df["nutriscore_grade"].isin(GRADES) & ~df["duplicate"]]
+
+
 def split(df: pd.DataFrame):
     """70/15/15 stratified split of labelled rows."""
     train, rest = train_test_split(df, test_size=0.30, stratify=df["nutriscore_grade"], random_state=SEED)
@@ -61,7 +66,7 @@ def evaluate(model, X, y) -> dict:
 
 def main() -> None:
     df = pd.read_parquet(PROCESSED / "snacks.parquet")
-    df = df[df["nutriscore_grade"].isin(GRADES)]
+    df = labelled(df)
     assert not [f for f in FEATURES if "nutriscore" in f or "nutrition" in f], "label leaked into features"
     train, val, test = split(df)
     print(f"labelled={len(df):,}  train={len(train):,}  val={len(val):,}  test={len(test):,}")
