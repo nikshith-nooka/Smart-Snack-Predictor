@@ -20,9 +20,9 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
-from ml.build_dataset import FEATURES, GRADES, PROCESSED
+from ml.build_dataset import FEATURES, PROCESSED
 from ml.train_mood import load as load_moods
-from ml.train_nutriscore import split
+from ml.train_nutriscore import labelled, split
 
 BACKEND = Path(__file__).resolve().parents[1]
 URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
@@ -64,7 +64,7 @@ def main(n: int) -> None:
         raise SystemExit("No GEMINI_API_KEY in backend/.env; head-to-head comparison is pending a key.")
 
     df = pd.read_parquet(PROCESSED / "snacks.parquet")
-    _, _, test = split(df[df["nutriscore_grade"].isin(GRADES)])
+    _, _, test = split(labelled(df))
     sample = test.sample(n=min(n, len(test)), random_state=0)
     art = joblib.load(BACKEND / "models" / "nutriscore.joblib")
     ours = art["model"].predict(sample[FEATURES])
