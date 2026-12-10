@@ -28,26 +28,55 @@ export interface UserProfile {
 }
 
 export type SnackClassification = "Healthy" | "Unhealthy";
+export type Grade = "A" | "B" | "C" | "D" | "E";
+
+/** One nutrient's push on the predicted grade (positive impact = towards E). */
+export interface Explanation {
+  feature: string;
+  label: string;
+  unit: string;
+  value: number | null;
+  typical: number;
+  impact: number;
+  direction: "worse" | "better" | "neutral";
+}
+
+/** Output of the local Nutri-Score model. */
+export interface Prediction {
+  grade: Grade;
+  score: number; // 0-100, from the expected grade
+  probabilities: Record<Grade, number>;
+  explanation: Explanation[];
+  model_version: string;
+}
 
 export interface GeneratedSnack {
   name: string;
-  classification: SnackClassification;
+  classification: SnackClassification; // rule: model grade A/B = Healthy
   reason: string;
+  // Fields added by the local backend
+  code?: string;              // Open Food Facts barcode, when the snack is a catalogue product
+  brand?: string;
+  imageUrl?: string;
+  prediction?: Prediction;
+  officialGrade?: Grade | null;
+  nutrition?: Nutrition;      // per 100 g
+  servingG?: number | null;
 }
 
-export interface ImageClassificationResult {
-  name: string;
-  classification: SnackClassification;
-  reason: string;
-}
+export type ImageClassificationResult = GeneratedSnack;
 
+/** Per 100 g. */
 export interface Nutrition {
   calories: number;
   protein: number; // in grams
   carbs: number; // in grams
   fat: number; // in grams
-  fiber: number; // in grams
+  fiber: number | null; // in grams; null when not declared
   sugar: number; // in grams;
+  saturatedFat?: number;
+  salt?: number;
+  fruitsVegLegumes?: number | null; // %
 }
 
 export interface SnackDetails extends GeneratedSnack {
@@ -59,6 +88,12 @@ export interface SnackDetails extends GeneratedSnack {
   alternatives: string[];
   variations: string[];
   allergyConflicts: string[];
+  // Fields added by the local backend
+  alternativeItems?: GeneratedSnack[];
+  variationItems?: GeneratedSnack[];
+  diet?: { vegan: boolean; vegetarian: boolean; gluten_free: boolean };
+  allergensDeclared?: string[];
+  source?: string;
 }
 
 export interface LoggedSnack {
@@ -75,4 +110,5 @@ export interface JournalEntry {
     detectedMood: Mood;
     suggestion: GeneratedSnack;
     timestamp: string;
+    moodProbabilities?: Partial<Record<Mood, number>>;
 }
