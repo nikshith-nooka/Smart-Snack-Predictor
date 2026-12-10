@@ -1,6 +1,6 @@
-import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback, useMemo } from 'react';
 import type { UserProfile, LoggedSnack, SnackDetails, Challenge, JournalEntry } from '../types';
-import { generateWeeklyChallenges } from '../services/geminiService';
+import { applySnackToChallenges, healthyStreakDays, weekId, weeklyChallenges } from '../lib/rules';
 
 // --- THEME CONTEXT ---
 type Theme = 'light' | 'dark';
@@ -79,51 +79,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [profile, setProfileState] = useState<UserProfile | null>(() => getStorageItem('profile', null));
   const [loggedSnacks, setLoggedSnacks] = useState<LoggedSnack[]>(() => getStorageItem('loggedSnacks', []));
   const [snackCoins, setSnackCoins] = useState<number>(() => getStorageItem('snackCoins', 0));
-  const [streak, setStreak] = useState<number>(() => getStorageItem('streak', 0));
   const [challenges, setChallenges] = useState<Challenge[]>(() => getStorageItem('challenges', []));
+  const [challengesWeek, setChallengesWeek] = useState<string>(() => getStorageItem('challengesWeek', ''));
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() => getStorageItem('journalEntries', []));
 
   // Persistence Effects
   useEffect(() => setStorageItem('profile', profile), [profile]);
   useEffect(() => setStorageItem('loggedSnacks', loggedSnacks), [loggedSnacks]);
   useEffect(() => setStorageItem('snackCoins', snackCoins), [snackCoins]);
-  useEffect(() => setStorageItem('streak', streak), [streak]);
   useEffect(() => setStorageItem('challenges', challenges), [challenges]);
+  useEffect(() => setStorageItem('challengesWeek', challengesWeek), [challengesWeek]);
+  const streak = useMemo(() => healthyStreakDays(loggedSnacks), [loggedSnacks]);
   useEffect(() => setStorageItem('journalEntries', journalEntries), [journalEntries]);
 
   const setProfile = (newProfile: UserProfile) => {
     setProfileState(newProfile);
   };
-
-  const updateChallengeProgress = useCallback((updatedChallenges: Challenge[], newSnack: SnackDetails) => {
-      let coinsToAdd = 0;
-      const newChallenges = updatedChallenges.map(c => {
-          if (c.isCompleted) return c;
-
-          let progressMade = false;
-          if (c.type === 'log') {
-              c.progress += 1;
-              progressMade = true;
-          } else if (c.type === 'healthy' && newSnack.classification === 'Healthy') {
-              c.progress += 1;
-              progressMade = true;
-          } else if (c.type === 'avoid_unhealthy' && newSnack.classification === 'Healthy') {
-               c.progress += 1;
-               progressMade = true;
-          }
-          // Add more types here e.g. protein goal
-
-          if (progressMade && c.progress >= c.goal) {
-              c.isCompleted = true;
-              coinsToAdd += c.reward;
-          }
-          return c;
-      });
-      if (coinsToAdd > 0) {
-        setSnackCoins(c => c + coinsToAdd);
-      }
-      setChallenges(newChallenges);
-  }, []);
 
   const logSnack = useCallback((snack: SnackDetails, mood: LoggedSnack['mood'], satisfaction: number) => {
     const newLog: LoggedSnack = {
@@ -135,17 +106,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setLoggedSnacks(prev => [newLog, ...prev]);
 
-    if (snack.classification === 'Healthy') {
-        setSnackCoins(c => c + 10);
-        setStreak(s => s + 1);
-    } else {
-        setStreak(0); // Reset streak for unhealthy snacks
-    }
-
-    // Update challenges
-    updateChallengeProgress(challenges, snack);
-
-  }, [challenges, updateChallengeProgress]);
+    const result = applySnackToChallenges(challenges, snack);
+    setChallenges(result.challenges);
+    setSnackCoins(c => c + result.coins + (snack.classification === 'Healthy' ? 10 : 0));
+  }, [challenges]);
   
   const updatePantry = useCallback((items: string[]) => {
       setProfileState(prev => prev ? {...prev, pantryItems: items} : null);
@@ -155,17 +119,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setJournalEntries(prev => [entry, ...prev]);
   }, []);
 
-  const fetchChallenges = useCallback(async () => {
-    if (profile && challenges.length === 0) { // Only fetch if no challenges exist
-        const fetched = await generateWeeklyChallenges(profile);
-        const newChallenges: Challenge[] = fetched.map(c => ({
-            ...c,
-            progress: 0,
-            isCompleted: false
-        }));
-        setChallenges(newChallenges);
+  // Rule-based weekly challenges (replaces the Gemini call); regenerated every Monday.
+  const fetchChallenges = useCallback(() => {
+    const week = weekId();
+    if (profile && (challenges.length === 0 || challengesWeek !== week)) {
+        setChallenges(weeklyChallenges(profile));
+        setChallengesWeek(week);
     }
-  }, [profile, challenges.length]);
+  }, [profile, challenges.length, challengesWeek]);
 
 
   return (
