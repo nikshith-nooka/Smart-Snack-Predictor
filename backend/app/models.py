@@ -1,4 +1,6 @@
 """Load the trained models once and expose prediction + explanation."""
+import itertools
+import math
 from pathlib import Path
 
 import joblib
@@ -17,11 +19,13 @@ NUTRIENT_LABELS = {
 def reason_text(pred: dict) -> str:
     """One line for a snack card, built only from the model's own explanation."""
     parts = []
-    for e in pred["explanation"]:
+    # Lead with the factors pointing the same way as the grade (towards E for D/E, towards A for A/B).
+    lead = "worse" if pred["grade"] in "DE" else "better" if pred["grade"] in "AB" else None
+    for e in sorted(pred["explanation"], key=lambda e: (e["direction"] != lead, -abs(e["impact"]))):
         if e["direction"] == "neutral" or e["value"] is None or len(parts) == 2:
             continue
         level = "high" if e["value"] > e["typical"] else "low"
-        parts.append(f"{level} {e['label'].lower()} ({e['value']:g} {e['unit']} vs typical {e['typical']:g})")
+        parts.append(f"{level} {e['label'].lower()} ({e['value']:g} {e['unit']}, typical {e['typical']:g})")
     top = max(pred["probabilities"].values())
     text = f"Model predicts Nutri-Score {pred['grade']} ({top:.0%})"
     return text + (": " + ", ".join(parts) if parts else "")
@@ -35,6 +39,13 @@ class NutriScoreModel:
         # classes_ are 'a'..'e'; ranks 0 (best) .. 4 (worst)
         self.ranks = np.array(["abcde".index(c) for c in art["classes"]], dtype=float)
         self.classes = [c.upper() for c in art["classes"]]
+        # Shapley set-up: row i of masks = which features take the product's value (bit order = feature order).
+        n = len(self.features)
+        self.ref = np.array([self.reference[f] for f in self.features], dtype=float)
+        self.masks = np.array(list(itertools.product([False, True], repeat=n)))
+        size = self.masks.sum(axis=1)
+        fact = [math.factorial(k) for k in range(n + 1)]
+        self.weights = np.array([fact[k] * fact[n - k - 1] / fact[n] if k < n else 0.0 for k in size])
 
     def frame(self, rows: list[dict] | pd.DataFrame) -> pd.DataFrame:
         df = pd.DataFrame(rows) if not isinstance(rows, pd.DataFrame) else rows
@@ -65,21 +76,25 @@ class NutriScoreModel:
         }
 
     def explain(self, X: pd.DataFrame, expected: float) -> list[dict]:
-        """One-at-a-time attribution: replace each nutrient by the typical snack's value and
-        measure how the expected grade moves. Positive impact = pushes the grade towards E."""
-        probes = pd.concat([X] * len(self.features), ignore_index=True)
-        for i, f in enumerate(self.features):
-            probes.loc[i, f] = self.reference[f]
-        shifted = self.proba(probes) @ self.ranks
+        """Exact Shapley values of the expected grade (0=A..4=E) against the typical snack.
+
+        Every subset of nutrients is set to the product's values and the rest to the typical
+        snack's (2^9 = 512 rows), so contributions add up to the full gap between this product
+        and a typical one, even when the prediction is saturated at A or E.
+        Positive impact = pushes the grade towards E."""
+        x = X.iloc[0].to_numpy(dtype=float)
+        rows = np.where(self.masks, x, self.ref)
+        v = self.proba(pd.DataFrame(rows, columns=self.features)) @ self.ranks
         out = []
-        for i, f in enumerate(self.features):
-            value = X.iloc[0][f]
-            impact = expected - float(shifted[i])
+        for j, f in enumerate(self.features):
+            off = np.flatnonzero(~self.masks[:, j])
+            on = off | (1 << (len(self.features) - 1 - j))
+            impact = float((self.weights[off] * (v[on] - v[off])).sum())
             name, unit = NUTRIENT_LABELS[f]
             out.append({
                 "feature": f, "label": name, "unit": unit,
-                "value": None if pd.isna(value) else round(float(value), 2),
-                "typical": round(float(self.reference[f]), 2),
+                "value": None if np.isnan(x[j]) else round(float(x[j]), 2),
+                "typical": round(float(self.ref[j]), 1),
                 "impact": round(impact, 3),
                 "direction": "worse" if impact > 0.05 else "better" if impact < -0.05 else "neutral",
             })
