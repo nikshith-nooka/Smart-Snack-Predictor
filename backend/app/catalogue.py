@@ -38,6 +38,12 @@ CRAVINGS = {
     "chewy": r"chew|gummi|gummy|jelly|dried-fruit|date|fig",
     "creamy": r"cream|yogurt|yoghurt|pudding|custard",
 }
+SUGGESTION_GROUPS = {"Sugary snacks", "Salty snacks"}
+SUGGESTION_SUBGROUPS = {"Dried fruits"}
+# Open Food Facts files some of these under snack groups; they are ingredients or meals, not snacks.
+NOT_SNACK_CATEGORIES = ("dietary-supplements|sweeteners|food-additives|canned|frozen|flours|jams|soups|meals|yogurts"
+                        "|milks|tofu|baking|cooking|breakfast-cereals|flakes|porridge|pancake|ground-almonds|almond-powder")
+PROCESSED_CATEGORIES = {"Sweets", "Beverages", "Baked Products", "Breakfast Cereals", "Snacks"}
 WORKOUT = re.compile(r"workout|gym|exercise|run|training|sport|lift|cardio|swim|cycling|hike|yoga")
 FOCUS = re.compile(r"study|work|exam|focus|office|meeting|coding|reading")
 
@@ -59,8 +65,8 @@ def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
     tags, words = allergen_tags(allergies)
     declared = set(filter(None, (row["allergens"] + "," + row["traces"]).split(",")))
     found = [t.split(":", 1)[1].replace("-", " ") for t in sorted(tags & declared)]
-    ingredients = row["ingredients"].lower()
-    found += [w for w in words if w in ingredients and w not in " ".join(found)]
+    text = row["ingredients"].lower() + " " + row["name"].lower() + " " + row["categories"]
+    found += [w for w in words if w in text and w not in " ".join(found)]
     return found
 
 
@@ -72,7 +78,12 @@ class Catalogue:
         df["predicted_grade"], df["health_score"] = s["grade"], s["score"]
         df["search"] = (df["name"] + " " + df["brand"]).str.lower()
         df["tags"] = (df["name"] + " " + df["categories"] + " " + df["subgroup"]).str.lower()
-        self.df = df.set_index("code", drop=False)
+        self.df = df.set_index("code", drop=False)  # every barcode, for lookup and search
+        # Suggestions come from one row per product, in the snack groups only: the bare en:snacks tag also
+        # covers flour, tofu and tinned vegetables. Supplements and near-zero-energy items are dropped too.
+        snack = (df["group"].isin(SUGGESTION_GROUPS) | df["subgroup"].isin(SUGGESTION_SUBGROUPS)) & (df["energy_kcal"] >= 40) \
+            & ~df["categories"].str.contains(NOT_SNACK_CATEGORIES)
+        self.distinct = self.df[~self.df["duplicate"] & snack.to_numpy()]
         self.foods = pd.read_parquet(processed / "whole_foods.parquet")
         self.foods["lname"] = self.foods["name"].str.lower()
 
@@ -104,14 +115,15 @@ class Catalogue:
         declared = df["allergens"] + "," + df["traces"]
         for t in tags:
             m &= ~declared.str.contains(t, regex=False)
-        for w in words:
+        for w in words:  # ingredient text, plus name and English category tags (labels in any language)
             m &= ~df["ingredients"].str.lower().str.contains(w, regex=False)
+            m &= ~df["tags"].str.contains(w, regex=False)
         return m
 
     def applied_rules(self, diets, allergies, craving="", activity="", mood="", goals=(), time_of_day=None) -> list[str]:
         rules = [f"Diet filter: {d}" for d in diets if d != "None"]
         if allergies:
-            rules.append(f"Excluded products declaring: {', '.join(allergies)}")
+            rules.append(f"Excluded products declaring or listing: {', '.join(allergies)} (allergen data is incomplete; check the label)")
         for word in CRAVINGS:
             if word in craving.lower():
                 rules.append(f"Craving '{word}': matched by product category")
@@ -131,7 +143,7 @@ class Catalogue:
     def recommend(self, *, diets: list[str], allergies: list[str], goals: list[str], craving: str = "",
                   activity: str = "", mood: str = "", time_of_day: str | None = None, limit: int = 5,
                   seed: int = 0) -> pd.DataFrame:
-        df = self.df[self.constraint_mask(self.df, diets, allergies)]
+        df = self.distinct[self.constraint_mask(self.distinct, diets, allergies)]
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
         free_words = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
@@ -164,16 +176,26 @@ class Catalogue:
         idx = np.random.default_rng(seed).choice(len(pool), size=limit, replace=False, p=w / w.sum())
         return pool.iloc[np.sort(idx)]
 
+    def similar(self, row: pd.Series, pool: pd.DataFrame, limit: int) -> pd.DataFrame:
+        """Products sharing one of the row's most specific category tags, else its sub-group."""
+        specific = [t for t in row["categories"].split(",")[-3:] if t]
+        if specific:
+            close = pool[pool["categories"].str.contains("|".join(map(re.escape, specific)))]
+            if len(close) >= limit:
+                return close
+        return pool[pool["subgroup"] == row["subgroup"]]
+
     def alternatives(self, row: pd.Series, diets, allergies, limit=3) -> pd.DataFrame:
-        """Better-predicted products in the same sub-group (rule over model output)."""
-        same = self.df[(self.df["subgroup"] == row["subgroup"]) & (self.df["health_score"] > row["health_score"] + 10)]
+        """Better-predicted similar products (rule over model output)."""
+        d = self.distinct
+        same = self.similar(row, d[d["health_score"] > row["health_score"] + 10], limit)
         same = same[self.constraint_mask(same, diets, allergies)]
         return same.sort_values("health_score", ascending=False).drop_duplicates(subset="name").head(limit)
 
     def variations(self, row: pd.Series, diets, allergies, limit=3) -> pd.DataFrame:
         """Nearest products by nutrient profile in the same sub-group, at least as good."""
-        same = self.df[(self.df["subgroup"] == row["subgroup"]) & (self.df["code"] != row["code"])
-                       & (self.df["health_score"] >= row["health_score"] - 5)]
+        d = self.distinct
+        same = self.similar(row, d[(d["code"] != row["code"]) & (d["health_score"] >= row["health_score"] - 5)], limit)
         same = same[self.constraint_mask(same, diets, allergies) & (same["name"] != row["name"])]
         if same.empty:
             return same
@@ -183,17 +205,25 @@ class Catalogue:
 
     # ---------- pantry ----------
     def match_food(self, item: str) -> pd.Series | None:
-        """Best USDA match: item in the first comma segment ('Bananas, raw'), preferring raw/plain, then short names."""
-        word = item.strip().lower()
-        stem = word[:-1] if word.endswith("s") and len(word) > 3 else word
-        cand = self.foods[self.foods["lname"].str.contains(re.escape(stem))]
+        """Best USDA match: every word of the item must appear; words that open a comma segment
+        ('Yogurt, Greek, plain') score highest; raw/plain foods win; candy, drinks, cereals lose."""
+        words = [w[:-1] if w.endswith("s") and len(w) > 3 else w for w in re.findall(r"[a-z]+", item.lower())]
+        if not words:
+            return None
+        cand = self.foods
+        for w in words:
+            cand = cand[cand["lname"].str.contains(w, regex=False)]
         if cand.empty:
             return None
-        head = cand["lname"].str.split(",").str[0]
-        score = (head.str.contains(re.escape(stem)) * 4
-                 + head.str.startswith(stem) * 2
-                 + cand["lname"].str.contains(r"\braw\b|\bplain\b|\bunsalted\b|\bwhole\b") * 1
-                 - cand["lname"].str.len() / 100)
+        segs = cand["lname"].str.split(",")
+        seg = [segs.str[i].fillna("").str.strip() for i in (0, 1)]
+        score = pd.Series(0.0, index=cand.index)
+        for w in words:
+            score += seg[0].str.startswith(w) * 4 + seg[1].str.startswith(w) * 3
+            score += (seg[0].isin([w, w + "s"]) | seg[1].isin([w, w + "s"])) * 1
+        score += cand["lname"].str.contains(r"\braw\b|\bplain\b|\bunsalted\b|\bwhole\b") * 1
+        score -= cand["category"].isin(PROCESSED_CATEGORIES) * 3
+        score -= cand["lname"].str.len() / 100
         return cand.loc[score.idxmax()]
 
     def pantry(self, items: list[str], allergies: list[str], limit: int = 5) -> tuple[list[dict], list[str]]:
