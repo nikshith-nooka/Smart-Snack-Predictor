@@ -6,13 +6,14 @@ from pathlib import Path
 import pandas as pd
 import zxingcpp
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Path as Path_
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
 from app.catalogue import NUTRIENTS, Catalogue, allergy_conflicts
-from app.models import MoodModel, NutriScoreModel
-from app.schemas import CompareRequest, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
+from app.models import MoodModel, NutriScoreModel, reason_text
+from app.schemas import CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -42,21 +43,27 @@ def summary(row: pd.Series) -> dict:
     return {
         "code": row["code"], "name": row["name"], "brand": row["brand"], "image_url": row["image_url"] or None,
         "subgroup": row["subgroup"], "nutrients": nutrients_of(row),
+        "serving_g": None if pd.isna(row["serving_g"]) else float(row["serving_g"]),
         "predicted_grade": row["predicted_grade"], "health_score": int(row["health_score"]),
         "official_grade": grade.upper() if isinstance(grade, str) else None,
     }
+
+
+def card(row: pd.Series) -> dict:
+    """Summary plus the model's full prediction and a one-line reason (for result lists)."""
+    pred = state["model"].predict(nutrients_of(row))
+    return {**summary(row), "prediction": pred, "reason": reason_text(pred)}
 
 
 def detail(row: pd.Series, profile: Profile) -> dict:
     cat: Catalogue = state["cat"]
     diets, allergies = profile.dietaryPreferences, profile.allergies
     return {
-        **summary(row),
+        **card(row),
         "ingredients": row["ingredients"],
         "diet": {"vegan": bool(row["vegan"]), "vegetarian": bool(row["vegetarian"]), "gluten_free": bool(row["gluten_free"])},
         "allergens_declared": [t.split(":", 1)[-1] for t in row["allergens"].split(",") if t],
         "allergy_conflicts": allergy_conflicts(row, allergies),
-        "prediction": state["model"].predict(nutrients_of(row)),
         "alternatives": [summary(r) for _, r in cat.alternatives(row, diets, allergies).iterrows()],
         "variations": [summary(r) for _, r in cat.variations(row, diets, allergies).iterrows()],
         "source": f"Open Food Facts, product {row['code']} (ODbL)",
@@ -66,7 +73,8 @@ def detail(row: pd.Series, profile: Profile) -> dict:
 @app.get("/api/health")
 def health():
     cat: Catalogue = state["cat"]
-    return {"status": "ok", "model_version": state["model"].version, "products": len(cat.df), "whole_foods": len(cat.foods)}
+    return {"status": "ok", "model_version": state["model"].version, "mood_labels": state["mood"].labels,
+            "products": len(cat.df), "whole_foods": len(cat.foods)}
 
 
 @app.get("/api/snacks")
@@ -74,17 +82,19 @@ def search(q: str = Query(min_length=2, max_length=80), limit: int = Query(20, g
     return [summary(r) for _, r in state["cat"].search(q, limit).iterrows()]
 
 
-@app.post("/api/snacks/{code}")
-def product(code: str, profile: Profile | None = None):
+@app.get("/api/snacks/{code}")
+def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([], max_length=5),
+            allergy: list[str] = Query([], max_length=20)):
     row = state["cat"].get(code)
     if row is None:
         raise HTTPException(404, f"No product with barcode {code} in the local catalogue")
-    return detail(row, profile or Profile())
+    return detail(row, Profile(dietaryPreferences=diet, allergies=allergy))
 
 
 @app.post("/api/predict")
 def predict(req: PredictRequest):
-    return {"name": req.name, "nutrients": req.nutrients.model_dump(), "prediction": state["model"].predict(req.nutrients.model_dump())}
+    pred = state["model"].predict(req.nutrients.model_dump())
+    return {"name": req.name, "nutrients": req.nutrients.model_dump(), "prediction": pred, "reason": reason_text(pred)}
 
 
 @app.post("/api/compare")
@@ -98,7 +108,8 @@ def compare(req: CompareRequest):
             name, nutrients = row["name"], nutrients_of(row)
         else:
             name, nutrients = item.name or "Custom snack", item.nutrients.model_dump()
-        out.append({"code": item.code, "name": name, "nutrients": nutrients, "prediction": state["model"].predict(nutrients)})
+        pred = state["model"].predict(nutrients)
+        out.append({"code": item.code, "name": name, "nutrients": nutrients, "prediction": pred, "reason": reason_text(pred)})
     best = max(range(len(out)), key=lambda i: out[i]["prediction"]["score"])
     return {"items": out, "best_index": best}
 
@@ -108,10 +119,12 @@ def recommend(req: RecommendRequest):
     cat: Catalogue = state["cat"]
     p = req.profile
     rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, craving=req.craving,
-                         activity=req.activity, mood=req.mood or "", limit=req.limit, seed=req.seed)
+                         activity=req.activity, mood=req.mood or "", time_of_day=req.time_of_day, limit=req.limit,
+                         seed=req.seed)
     return {
-        "items": [summary(r) for _, r in rows.iterrows()],
-        "rules_applied": cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "", p.goals),
+        "items": [card(r) for _, r in rows.iterrows()],
+        "rules_applied": cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "",
+                                           p.goals, req.time_of_day),
         "ranking": "70% model health score + 30% rule-based preferences",
     }
 
@@ -130,12 +143,15 @@ async def scan(image: UploadFile = File(...)):
     if not codes:
         raise HTTPException(422, "No barcode found. Try a sharper, closer photo of the barcode, or type the number.")
     cat: Catalogue = state["cat"]
-    return {"barcodes": codes, "products": [summary(cat.get(c)) for c in codes if cat.get(c) is not None]}
+    return {"barcodes": codes, "products": [card(cat.get(c)) for c in codes if cat.get(c) is not None]}
 
 
 @app.post("/api/pantry")
 def pantry(req: PantryRequest):
     items, unmatched = state["cat"].pantry(req.items, req.profile.allergies)
+    for it in items:
+        it["prediction"] = state["model"].predict(it["nutrients"])
+        it["reason"] = reason_text(it["prediction"])
     return {"items": items, "unmatched": unmatched,
             "note": "Combined nutrition assumes equal weights of each ingredient. Grades come from a model trained on packaged snacks."}
 
@@ -146,7 +162,7 @@ def mood(req: MoodRequest):
     p = req.profile
     rows = state["cat"].recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals,
                                   mood=m["mood"], limit=1, seed=req.seed)
-    return {**m, "suggestion": summary(rows.iloc[0]) if len(rows) else None,
+    return {**m, "suggestion": card(rows.iloc[0]) if len(rows) else None,
             "rules_applied": state["cat"].applied_rules(p.dietaryPreferences, p.allergies, mood=m["mood"], goals=p.goals)}
 
 
