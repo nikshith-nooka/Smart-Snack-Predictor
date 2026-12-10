@@ -47,7 +47,7 @@ def test_finalize_dedupes_and_flags():
         off_row("1", "Peanuts"),
         off_row("1", "Peanuts again"),     # duplicate barcode
         off_row("2", "Peanuts"),           # same product, different barcode
-        off_row("3", "Crisps", grade="not-applicable", fat=30),
+        off_row("3", "Crisps", grade="not-applicable", fat=30, fiber=None),
     ])
     out = finalize_off(df)
     assert out["code"].tolist() == ["1", "3"]
