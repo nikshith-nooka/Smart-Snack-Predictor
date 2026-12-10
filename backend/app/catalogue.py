@@ -26,6 +26,24 @@ ALLERGEN_TAGS = {
     "sulphite": ["en:sulphur-dioxide-and-sulphites"], "sulfite": ["en:sulphur-dioxide-and-sulphites"],
 }
 
+# Allergen words in the main Open Food Facts label languages (FR, DE, ES, IT, NL, PT), searched in
+# names, category tags and ingredient text because most products declare no allergen tags.
+ALLERGEN_WORDS = {
+    "en:peanuts": ["peanut", "arachide", "cacahu", "erdnuss", "cacahuete", "maní", "arachidi", "pinda", "amendoim"],
+    "en:nuts": ["almond", "hazelnut", "walnut", "cashew", "pistachio", "pecan", "macadamia", "amande", "noisette", "noix",
+                "mandel", "haselnuss", "walnuss", "almendra", "avellana", "nuez", "mandorl", "nocciol", "noce", "amandel",
+                "hazelno", "walno", "amêndoa", "avelã", "pistach"],
+    "en:milk": ["milk", "lait", "milch", "leche", "latte", "melk", "leite", "lactose", "butter", "beurre", "cream", "crème",
+                "sahne", "nata", "panna", "whey", "lactos", "fromage", "käse", "queso", "formaggio", "kaas", "queijo"],
+    "en:gluten": ["wheat", "gluten", "blé", "weizen", "trigo", "frumento", "tarwe", "barley", "orge", "gerste", "cebada",
+                  "orzo", "rye", "seigle", "roggen", "centeno", "segale", "spelt", "épeautre", "dinkel"],
+    "en:soybeans": ["soy", "soja", "soia"],
+    "en:eggs": ["egg", "oeuf", "œuf", "eier", "huevo", "uovo", "ei-", "vollei", "ovo"],
+    "en:sesame-seeds": ["sesame", "sésame", "sesam", "sésamo", "sesamo"],
+    "en:fish": ["fish", "poisson", "fisch", "pescado", "pesce", "vis", "peixe"],
+    "en:crustaceans": ["shrimp", "prawn", "crab", "lobster", "crevette", "garnele", "gamba", "gamber"],
+}
+
 # Craving words -> regex over name + categories (rule, not model).
 CRAVINGS = {
     "sweet": r"sweet|sugar|chocolate|candy|candies|confectioner|biscuit|cookie|cake|bar",
@@ -56,9 +74,11 @@ def allergen_tags(allergies: list[str]) -> tuple[set[str], list[str]]:
     tags, words = set(), []
     for a in allergies:
         word = a.strip().lower().rstrip("s")
-        tags.update(t for k, ts in ALLERGEN_TAGS.items() if k in word for t in ts)
+        hit = {t for k, ts in ALLERGEN_TAGS.items() if k in word for t in ts}
+        tags |= hit
         words.append(word)
-    return tags, [w for w in words if len(w) >= 3]
+        words += [w for t in hit for w in ALLERGEN_WORDS.get(t, [])]
+    return tags, list(dict.fromkeys(w for w in words if len(w) >= 3))
 
 
 def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
