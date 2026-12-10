@@ -17,6 +17,7 @@ class Nutrients(BaseModel):
     fiber: float | None = Field(default=None, ge=0, le=100)
     proteins: float = Field(ge=0, le=100)
     salt: float = Field(ge=0, le=100)
+    fruits_veg_legumes: float | None = Field(default=None, ge=0, le=100, description="% fruit, vegetables, legumes")
 
     @model_validator(mode="after")
     def consistent(self):
@@ -61,6 +62,7 @@ class RecommendRequest(BaseModel):
     craving: str = Field(default="", max_length=200)
     activity: str = Field(default="", max_length=200)
     mood: Mood | None = None
+    time_of_day: Literal["morning", "afternoon", "evening"] | None = None
     limit: int = Field(default=5, ge=1, le=20)
     seed: int = Field(default=0, ge=0)
 
