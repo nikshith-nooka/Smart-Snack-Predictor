@@ -1,8 +1,8 @@
 import React from 'react';
-import { HashRouter, Routes, Route, NavLink, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
 import { useUser } from './contexts/AppContext';
-import { LandingPage, OnboardingPage, DashboardPage, GeneratorPage, SnackDetailPage, LogPage, AnalyticsPage, SettingsPage, ImageClassifierPage, PantryPage, ChallengesPage, JournalPage, PageNotFound } from './components/AppPages';
-import { HomeIcon, SparklesIcon, BookOpenIcon, BarChartIcon, SettingsIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, IconProps } from './constants';
+import { LandingPage, OnboardingPage, DashboardPage, GeneratorPage, SnackDetailPage, LogPage, AnalyticsPage, SettingsPage, ImageClassifierPage, PantryPage, ChallengesPage, JournalPage, ComparePage, PageNotFound } from './components/AppPages';
+import { HomeIcon, SparklesIcon, BookOpenIcon, BarChartIcon, SettingsIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, ScaleIcon, IconProps } from './constants';
 
 const NavItem: React.FC<{ to: string; icon: React.ReactNode; label: string }> = ({ to, icon, label }) => (
   <NavLink to={to} className={({ isActive }) => `flex flex-col items-center justify-center text-center flex-shrink-0 w-20 gap-1 p-2 rounded-md text-xs transition-colors ${isActive ? 'bg-primary/10 text-primary dark:text-primary-dark font-semibold' : 'text-muted-foreground hover:bg-accent dark:hover:bg-muted/50'}`}>
@@ -16,6 +16,7 @@ const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     { to: "/dashboard", icon: <HomeIcon className="h-6 w-6"/>, label: "Home" },
     { to: "/generator", icon: <SparklesIcon className="h-6 w-6"/>, label: "Generate" },
     { to: "/scanner", icon: <CameraIcon className="h-6 w-6"/>, label: "Scan" },
+    { to: "/compare", icon: <ScaleIcon className="h-6 w-6"/>, label: "Compare" },
     { to: "/pantry", icon: <PackageIcon className="h-6 w-6"/>, label: "Pantry" },
     { to: "/journal", icon: <MicIcon className="h-6 w-6"/>, label: "Journal" },
     { to: "/log", icon: <BookOpenIcon className="h-6 w-6"/>, label: "Log" },
@@ -27,7 +28,7 @@ const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <div className="bg-background text-foreground">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex fixed top-0 left-0 h-full w-24 border-r dark:border-muted flex-col items-center py-6 gap-6 bg-background">
+      <aside className="hidden md:flex fixed top-0 left-0 h-full w-24 border-r dark:border-muted flex-col items-center py-6 gap-6 bg-background overflow-y-auto">
         <Link to="/dashboard" className="flex items-center justify-center">
           <AppleIcon className="h-8 w-8 text-primary dark:text-primary-dark" />
         </Link>
@@ -72,7 +73,7 @@ const ProtectedLayout = () => {
 
 function App() {
   return (
-    <HashRouter>
+    <BrowserRouter>
         <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
@@ -83,7 +84,8 @@ function App() {
                 <Route path="/scanner" element={<ImageClassifierPage />} />
                 <Route path="/pantry" element={<PantryPage />} />
                 <Route path="/journal" element={<JournalPage />} />
-                <Route path="/snack/:snackName" element={<SnackDetailPage />} />
+                <Route path="/snack/:snackId" element={<SnackDetailPage />} />
+                <Route path="/compare" element={<ComparePage />} />
                 <Route path="/log" element={<LogPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/challenges" element={<ChallengesPage />} />
@@ -92,7 +94,7 @@ function App() {
 
             <Route path="*" element={<PageNotFound />} />
         </Routes>
-    </HashRouter>
+    </BrowserRouter>
   );
 }
 
