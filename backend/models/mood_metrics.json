@@ -1,0 +1,148 @@
+{
+  "model": "TF-IDF (1-2 grams) + LogisticRegression (class_weight=balanced)",
+  "selected_C": 2,
+  "validation_macro_f1_by_C": {
+    "0.5": 0.4863267198615617,
+    "1": 0.4815257326862778,
+    "2": 0.4931046623728663,
+    "4": 0.48703680529024584,
+    "8": 0.48662908752487866
+  },
+  "test_size": 4375,
+  "test_accuracy": 0.6928,
+  "test_macro_f1": 0.518507137035019,
+  "per_class": {
+    "Calm": {
+      "precision": 0.09090909090909091,
+      "recall": 0.125,
+      "f1-score": 0.10526315789473684,
+      "support": 8.0
+    },
+    "Energetic": {
+      "precision": 0.33879781420765026,
+      "recall": 0.5040650406504065,
+      "f1-score": 0.40522875816993464,
+      "support": 123.0
+    },
+    "Happy": {
+      "precision": 0.8438959306204136,
+      "recall": 0.7027777777777777,
+      "f1-score": 0.7668990603213095,
+      "support": 1800.0
+    },
+    "Neutral": {
+      "precision": 0.6847645429362881,
+      "recall": 0.7427884615384616,
+      "f1-score": 0.7125972902853849,
+      "support": 1664.0
+    },
+    "Sad": {
+      "precision": 0.514018691588785,
+      "recall": 0.5892857142857143,
+      "f1-score": 0.5490848585690515,
+      "support": 280.0
+    },
+    "Stressed": {
+      "precision": 0.5431654676258992,
+      "recall": 0.604,
+      "f1-score": 0.571969696969697,
+      "support": 500.0
+    }
+  },
+  "labels": [
+    "Calm",
+    "Energetic",
+    "Happy",
+    "Neutral",
+    "Sad",
+    "Stressed"
+  ],
+  "confusion_matrix": [
+    [
+      1,
+      0,
+      2,
+      2,
+      1,
+      2
+    ],
+    [
+      0,
+      62,
+      17,
+      33,
+      5,
+      6
+    ],
+    [
+      5,
+      77,
+      1265,
+      342,
+      41,
+      70
+    ],
+    [
+      4,
+      33,
+      160,
+      1236,
+      80,
+      151
+    ],
+    [
+      1,
+      4,
+      26,
+      59,
+      165,
+      25
+    ],
+    [
+      0,
+      7,
+      29,
+      133,
+      29,
+      302
+    ]
+  ],
+  "mood_map": {
+    "Happy": [
+      "joy",
+      "amusement",
+      "love",
+      "gratitude",
+      "admiration",
+      "approval",
+      "pride",
+      "optimism",
+      "caring"
+    ],
+    "Energetic": [
+      "excitement",
+      "desire"
+    ],
+    "Calm": [
+      "relief"
+    ],
+    "Stressed": [
+      "nervousness",
+      "fear",
+      "anger",
+      "annoyance"
+    ],
+    "Sad": [
+      "sadness",
+      "grief",
+      "disappointment",
+      "remorse"
+    ],
+    "Neutral": [
+      "neutral"
+    ]
+  },
+  "not_predictable": [
+    "Tired"
+  ]
+}
