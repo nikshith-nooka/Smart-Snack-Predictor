@@ -1,20 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import { useTheme, useUser } from '../contexts/AppContext';
-import { SunIcon, MoonIcon, CheckCircle2Icon, AlertTriangleIcon, SparklesIcon, ChevronRightIcon, PlusIcon, HeartIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, Trash2Icon, HomeIcon, BookOpenIcon, BarChartIcon, SettingsIcon, ChevronLeftIcon } from '../constants';
-import { generateSnackSuggestions, getSnackDetails, generateSnackImage, getDashboardSuggestion, classifySnackFromImage, generatePantrySnacks, analyzeJournalEntry } from '../services/geminiService';
-import type { UserProfile, DietaryPreference, ActivityLevel, Goal, GeneratedSnack, SnackDetails, LoggedSnack, Mood, ImageClassificationResult, Challenge, JournalEntry } from '../types';
-import { ResponsiveContainer, BarChart, LineChart, PieChart, Bar, Line, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import { SunIcon, MoonIcon, CheckCircle2Icon, AlertTriangleIcon, SparklesIcon, ChevronRightIcon, PlusIcon, HeartIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, Trash2Icon, BookOpenIcon, BarChartIcon, SettingsIcon, ChevronLeftIcon, ScaleIcon } from '../constants';
+import { generateSnackSuggestions, getSnackDetails, getDashboardSuggestion, classifySnackFromImage, generatePantrySnacks, analyzeJournalEntry, predictLabel, compareSnacks, searchSnacks } from '../lib/api';
+import type { CompareInput, NutrientInput } from '../lib/api';
+import { dailyCalorieGoal, snackCalories } from '../lib/rules';
+import type { UserProfile, DietaryPreference, ActivityLevel, Goal, GeneratedSnack, SnackDetails, Mood, ImageClassificationResult, JournalEntry, Grade, Prediction } from '../types';
+import { ResponsiveContainer, LineChart, PieChart, Line, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 
-// Check for Web Speech API
-const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-const recognition = SpeechRecognition ? new SpeechRecognition() : null;
-if(recognition) {
-    recognition.continuous = false;
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-}
+// Web Speech API (browser-provided, optional). Created on first use, not at import time.
+const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
 // =================================================================================
 // REUSABLE UI COMPONENTS
@@ -45,7 +40,7 @@ const Card: React.FC<{ children: React.ReactNode; className?: string; onClick?: 
 );
 
 const Spinner: React.FC<{ className?: string }> = ({ className = "h-8 w-8" }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${className} animate-spin text-primary dark:text-primary-dark`}>
+  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${className} animate-spin text-primary dark:text-primary-dark`}>
     <path d="M21 12a9 9 0 1 1-6.219-8.56" />
   </svg>
 );
@@ -115,11 +110,38 @@ const SnackCard: React.FC<{ snack: GeneratedSnack; onClick?: () => void; classNa
         <div className="flex-1">
           <h3 className="font-bold text-base">{snack.name}</h3>
           <p className="text-sm text-muted-foreground mt-1">{snack.reason}</p>
+          <GradePills snack={snack} />
         </div>
         {onClick && <ChevronRightIcon className="h-5 w-5 text-muted-foreground self-center" />}
       </div>
     </Card>
   );
+};
+
+const GRADE_COLORS: Record<Grade, string> = { A: '#038141', B: '#85BB2F', C: '#FECB02', D: '#EE8100', E: '#E63E11' };
+
+const GradeBadge: React.FC<{ grade: Grade; className?: string }> = ({ grade, className = 'h-10 w-10 text-xl' }) => (
+    <span className={`inline-grid place-items-center rounded-lg font-bold ${grade === 'C' ? 'text-black' : 'text-white'} ${className}`} style={{ backgroundColor: GRADE_COLORS[grade] }}>{grade}</span>
+);
+
+/** Model grade and official grade, labelled separately. */
+const GradePills: React.FC<{ snack: GeneratedSnack }> = ({ snack }) => {
+    if (!snack.prediction) return null;
+    return (
+        <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1">Model <GradeBadge grade={snack.prediction.grade} className="h-5 w-5 text-xs !rounded" /></span>
+            {snack.officialGrade && <span className="flex items-center gap-1">Official <GradeBadge grade={snack.officialGrade} className="h-5 w-5 text-xs !rounded" /></span>}
+        </div>
+    );
+};
+
+/** Catalogue products open by barcode; pantry mixes and custom labels carry their data in router state. */
+const useOpenSnack = () => {
+    const navigate = useNavigate();
+    return useCallback((snack: GeneratedSnack) => {
+        if (snack.code) navigate(`/snack/${snack.code}`);
+        else navigate(`/snack/${encodeURIComponent(snack.name)}`, { state: { snack } });
+    }, [navigate]);
 };
 
 const StatCard: React.FC<{ title: string; value: string; icon: React.ReactNode; unit?: string }> = ({ title, value, icon, unit }) => (
@@ -153,7 +175,7 @@ export const LandingPage = () => {
                 Smart Snack Predictor
             </h1>
             <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-                Your AI-powered nutritionist. Get personalized, healthy snack recommendations based on your goals, cravings, and even what's in your pantry.
+                Your offline nutrition model. Get personalized, healthy snack recommendations based on your goals, cravings, and even what's in your pantry.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-4">
                 <Button onClick={() => navigate('/onboarding')} className="animate-pulse-glow">
@@ -171,7 +193,8 @@ const ProfileForm: React.FC<{
     initialData: Partial<UserProfile>;
     onSubmit: (data: UserProfile) => void;
     submitText: string;
-}> = ({ initialData, onSubmit, submitText }) => {
+    successMessage?: string;
+}> = ({ initialData, onSubmit, submitText, successMessage }) => {
     const [formData, setFormData] = useState<Partial<UserProfile>>(initialData);
     const [message, setMessage] = useState('');
 
@@ -179,7 +202,8 @@ const ProfileForm: React.FC<{
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         onSubmit(formData as UserProfile);
-        setMessage('Profile updated successfully!');
+        if (!successMessage) return;
+        setMessage(successMessage);
         setTimeout(() => setMessage(''), 3000);
     };
 
@@ -289,28 +313,33 @@ export const OnboardingPage = () => {
 export const DashboardPage = () => {
     const { profile, loggedSnacks, snackCoins, streak, fetchChallenges, challenges } = useUser();
     const navigate = useNavigate();
+    const openSnack = useOpenSnack();
     const [suggestion, setSuggestion] = useState<GeneratedSnack | null>(null);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
 
     useEffect(() => {
         if (profile) {
             getDashboardSuggestion(profile)
                 .then(setSuggestion)
-                .catch(err => console.error("Failed dashboard suggestion", err))
+                .catch(err => setError(err.message))
                 .finally(() => setLoading(false));
-            if(challenges.length === 0) fetchChallenges();
         }
-    }, [profile, fetchChallenges, challenges.length]);
-    
-    if (!profile) return <div className="p-4 flex justify-center"><Spinner /></div>;
+    }, [profile]);
 
+    useEffect(() => { fetchChallenges(); }, [fetchChallenges]);
+
+    // Hooks run before any early return.
     const totalCaloriesToday = useMemo(() => {
         const today = new Date().toDateString();
         return loggedSnacks
             .filter(log => new Date(log.timestamp).toDateString() === today)
-            .reduce((acc, log) => acc + log.snack.nutrition.calories, 0)
+            .reduce((acc, log) => acc + snackCalories(log.snack), 0)
     }, [loggedSnacks]);
-    const dailyGoal = 2200; // Example daily goal
+
+    if (!profile) return <div className="p-4 flex justify-center"><Spinner /></div>;
+
+    const dailyGoal = dailyCalorieGoal(profile);
 
     const activeChallenge = challenges.find(c => !c.isCompleted);
 
@@ -326,7 +355,7 @@ export const DashboardPage = () => {
                     <SparklesIcon className="h-6 w-6 text-primary dark:text-primary-dark"/>
                     <h2 className="text-xl font-semibold">Your Smart Suggestion</h2>
                 </div>
-                {loading ? <div className="flex justify-center p-4"><Spinner /></div> : suggestion && <SnackCard snack={suggestion} onClick={() => navigate(`/snack/${encodeURIComponent(suggestion.name)}`)} />}
+                {loading ? <div className="flex justify-center p-4"><Spinner /></div> : error ? <ErrorDisplay message={error} /> : suggestion ? <SnackCard snack={suggestion} onClick={() => openSnack(suggestion)} /> : <p className="text-muted-foreground">No catalogue snack matches your diet and allergy settings.</p>}
             </Card>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -360,7 +389,7 @@ export const DashboardPage = () => {
 
 export const GeneratorPage = () => {
     const { profile } = useUser();
-    const navigate = useNavigate();
+    const openSnack = useOpenSnack();
     const [craving, setCraving] = useState('');
     const [activity, setActivity] = useState('');
     const [mood, setMood] = useState<Mood | ''>('');
@@ -377,7 +406,7 @@ export const GeneratorPage = () => {
         setError('');
         setResults([]);
         try {
-            const suggestions = await generateSnackSuggestions(profile, craving, activity, mood || "any");
+            const suggestions = await generateSnackSuggestions(profile, craving, activity, mood);
             setResults(suggestions);
         } catch (e: any) {
             setError(e.message);
@@ -421,7 +450,7 @@ export const GeneratorPage = () => {
                     <h2 className="text-2xl font-bold mb-4">Here are some ideas...</h2>
                     <div className="space-y-4">
                         {results.map((snack, i) => (
-                             <SnackCard key={i} snack={snack} onClick={() => navigate(`/snack/${encodeURIComponent(snack.name)}`)} />
+                             <SnackCard key={i} snack={snack} onClick={() => openSnack(snack)} />
                         ))}
                     </div>
                 </div>
@@ -430,13 +459,67 @@ export const GeneratorPage = () => {
     );
 };
 
+const PredictionCard: React.FC<{ prediction: Prediction; officialGrade?: Grade | null }> = ({ prediction, officialGrade }) => {
+    const reasons = prediction.explanation.filter(e => e.direction !== 'neutral').slice(0, 4);
+    return (
+        <Card className="p-6">
+            <div className="flex items-start justify-between gap-4 mb-4">
+                <div>
+                    <h3 className="text-xl font-bold">Model Prediction</h3>
+                    <p className="text-sm text-muted-foreground">Nutri-Score estimated from the nutrition facts by a locally trained model. Not the official score.</p>
+                </div>
+                <div className="flex gap-4 text-center flex-shrink-0">
+                    <div><GradeBadge grade={prediction.grade} /><p className="text-xs text-muted-foreground mt-1">Model</p></div>
+                    <div>
+                        {officialGrade ? <GradeBadge grade={officialGrade} /> : <span className="inline-grid place-items-center h-10 w-10 rounded-lg bg-muted text-muted-foreground font-bold">–</span>}
+                        <p className="text-xs text-muted-foreground mt-1">Official</p>
+                    </div>
+                </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <h4 className="text-sm font-semibold mb-2">Probabilities</h4>
+                    <div className="space-y-1">
+                        {(Object.entries(prediction.probabilities) as [Grade, number][]).map(([g, p]) => (
+                            <div key={g} className="flex items-center gap-2 text-sm">
+                                <span className="w-4 font-semibold">{g}</span>
+                                <div className="flex-1 bg-muted rounded-full h-2.5">
+                                    <div className="h-2.5 rounded-full" style={{ width: `${p * 100}%`, backgroundColor: GRADE_COLORS[g] }}></div>
+                                </div>
+                                <span className="w-10 text-right font-mono text-xs text-muted-foreground">{Math.round(p * 100)}%</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <div>
+                    <h4 className="text-sm font-semibold mb-2">Why</h4>
+                    {reasons.length ? (
+                        <ul className="space-y-1 text-sm">
+                            {reasons.map(e => (
+                                <li key={e.feature} className="flex items-center gap-2">
+                                    <span className={e.direction === 'worse' ? 'text-amber-500' : 'text-green-500'}>{e.direction === 'worse' ? '▼' : '▲'}</span>
+                                    <span>{e.label} {e.value === null ? 'not declared' : `${e.value} ${e.unit}`}</span>
+                                    <span className="text-muted-foreground">(typical {e.typical} {e.unit})</span>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : <p className="text-sm text-muted-foreground">No single nutrient stands out from a typical snack.</p>}
+                </div>
+            </div>
+            <p className="text-xs text-muted-foreground mt-4">Model {prediction.model_version}. ▲ moves the grade towards A, ▼ towards E, compared with a typical snack.</p>
+        </Card>
+    );
+};
+
 export const SnackDetailPage = () => {
-    const { snackName } = useParams<{ snackName: string }>();
+    const { snackId } = useParams<{ snackId: string }>();
+    const location = useLocation();
+    const stateSnack = (location.state as { snack?: GeneratedSnack | SnackDetails } | null)?.snack;
     const { profile, logSnack } = useUser();
     const navigate = useNavigate();
+    const openSnack = useOpenSnack();
     const [details, setDetails] = useState<SnackDetails | null>(null);
-    const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const [imageLoading, setImageLoading] = useState(false);
+    const [imageFailed, setImageFailed] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     
@@ -446,23 +529,26 @@ export const SnackDetailPage = () => {
     const moods: Mood[] = ["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Calm"];
 
     useEffect(() => {
-        if (!snackName || !profile) return;
-        setLoading(true);
+        if (!snackId || !profile) return;
         setError('');
-        setImageUrl(null);
-        getSnackDetails(decodeURIComponent(snackName), profile)
-            .then(data => {
-                setDetails(data);
-                if (data.photoPrompt) {
-                    setImageLoading(true);
-                    generateSnackImage(data.photoPrompt)
-                        .then(url => setImageUrl(url))
-                        .finally(() => setImageLoading(false));
-                }
-            })
+        setImageFailed(false);
+        if (stateSnack && !stateSnack.code) {
+            // Pantry mix, custom label or a logged snack: its data travels with it, nothing to fetch.
+            setDetails({ ingredients: [], instructions: [], alternatives: [], variations: [], allergyConflicts: [], ...stateSnack } as SnackDetails);
+            setLoading(false);
+            return;
+        }
+        if (!/^\d+$/.test(snackId)) {
+            setError('This snack is not in the local catalogue. Open it again from the page where you found it.');
+            setLoading(false);
+            return;
+        }
+        setLoading(true);
+        getSnackDetails(snackId, profile)
+            .then(setDetails)
             .catch(e => setError(e.message))
             .finally(() => setLoading(false));
-    }, [snackName, profile]);
+    }, [snackId, profile, stateSnack]);
     
     const handleLogSnack = () => {
         if (!details) return;
@@ -490,12 +576,15 @@ export const SnackDetailPage = () => {
     if (error) return <div><BackButton/><ErrorDisplay message={error} /></div>;
     if (!details) return <div><BackButton/>Snack not found.</div>;
 
-    const nutritionData = [
-        { name: 'Protein', value: details.nutrition.protein },
-        { name: 'Carbs', value: details.nutrition.carbs },
-        { name: 'Fat', value: details.nutrition.fat },
-    ];
+    const n = details.nutrition;
+    const nutritionData = n ? [
+        { name: 'Protein', value: n.protein },
+        { name: 'Carbs', value: n.carbs },
+        { name: 'Fat', value: n.fat },
+    ] : [];
     const COLORS = ['#8884d8', '#82ca9d', '#ffc658'];
+    const related = details.classification === 'Healthy' ? details.variationItems : details.alternativeItems;
+    const relatedNames = details.classification === 'Healthy' ? details.variations : details.alternatives;
 
     return (
         <div className="animate-fade-in">
@@ -511,13 +600,8 @@ export const SnackDetailPage = () => {
                 </div>
                 
                 <Card className="p-4 flex justify-center bg-muted/20">
-                    {imageLoading ? (
-                        <div className="h-64 flex flex-col items-center justify-center text-muted-foreground gap-2">
-                            <Spinner />
-                            <span className="text-sm">Generating AI photo...</span>
-                        </div>
-                    ) : imageUrl ? (
-                        <img src={imageUrl} alt={details.name} className="w-full h-auto max-h-96 object-contain rounded-lg shadow-sm"/>
+                    {details.imageUrl && !imageFailed ? (
+                        <img src={details.imageUrl} alt={details.name} onError={() => setImageFailed(true)} className="w-full h-auto max-h-96 object-contain rounded-lg shadow-sm"/>
                     ) : (
                         <div className="h-64 flex flex-col items-center justify-center text-muted-foreground bg-muted/30 rounded-lg w-full">
                             <AppleIcon className="h-16 w-16 opacity-20 mb-2"/>
@@ -538,36 +622,82 @@ export const SnackDetailPage = () => {
                     </Card>
                 )}
 
+                {details.prediction && <PredictionCard prediction={details.prediction} officialGrade={details.officialGrade} />}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                      <Card className="p-6">
                         <h3 className="text-xl font-bold mb-3">Ingredients</h3>
-                        <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                            {details.ingredients.map((ing, i) => <li key={i}>{ing}</li>)}
-                        </ul>
+                        {details.ingredients.length ? (
+                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+                                {details.ingredients.map((ing, i) => <li key={i}>{ing}</li>)}
+                            </ul>
+                        ) : <p className="text-muted-foreground">No ingredient list in the dataset.</p>}
                     </Card>
-                    <Card className="p-6">
-                        <h3 className="text-xl font-bold mb-3">Instructions</h3>
-                        <ol className="list-decimal list-inside space-y-2">
-                            {details.instructions.map((step, i) => <li key={i}>{step}</li>)}
-                        </ol>
-                    </Card>
+                    {details.instructions.length > 0 ? (
+                        <Card className="p-6">
+                            <h3 className="text-xl font-bold mb-3">Instructions</h3>
+                            <ol className="list-decimal list-inside space-y-2">
+                                {details.instructions.map((step, i) => <li key={i}>{step}</li>)}
+                            </ol>
+                        </Card>
+                    ) : (
+                        <Card className="p-6">
+                            <h3 className="text-xl font-bold mb-3">Your Constraints</h3>
+                            {details.diet ? (
+                                <ul className="space-y-1 text-sm">
+                                    {([['vegan', 'Vegan'], ['vegetarian', 'Vegetarian'], ['gluten_free', 'Gluten-free']] as const).map(([k, label]) => (
+                                        <li key={k} className="flex items-center gap-2">
+                                            {details.diet![k] ? <CheckCircle2Icon className="h-4 w-4 text-green-500"/> : <span className="w-4 text-center text-muted-foreground">–</span>}
+                                            <span>{label}{details.diet![k] ? '' : ': not labelled'}</span>
+                                        </li>
+                                    ))}
+                                    <li className="pt-2">Declared allergens: <span className="text-muted-foreground">{details.allergensDeclared?.length ? details.allergensDeclared.join(', ') : 'none declared'}</span></li>
+                                </ul>
+                            ) : <p className="text-sm text-muted-foreground">No diet labels for this snack.</p>}
+                            <p className="text-xs text-muted-foreground mt-3">Rule-based, from manufacturer-declared labels and allergen tags, not the model. Always check the pack.</p>
+                        </Card>
+                    )}
                      <Card className="p-6">
                         <h3 className="text-xl font-bold mb-3">Nutrition Facts</h3>
-                        <p className="text-muted-foreground mb-4">Calories: <span className="font-bold text-foreground">{details.nutrition.calories}</span></p>
-                        <ResponsiveContainer width="100%" height={150}>
-                            <PieChart>
-                                <Pie data={nutritionData} cx="50%" cy="50%" outerRadius={60} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
-                                    {nutritionData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
-                                </Pie>
-                                <Tooltip formatter={(value, name) => [`${value}g`, name]} />
-                            </PieChart>
-                        </ResponsiveContainer>
+                        {n ? (<>
+                            <p className="text-muted-foreground mb-4">Calories: <span className="font-bold text-foreground">{Math.round(n.calories)}</span> kcal per 100 g{details.servingG ? ` · serving ${details.servingG} g` : ''}</p>
+                            <ResponsiveContainer width="100%" height={150}>
+                                <PieChart>
+                                    <Pie data={nutritionData} cx="50%" cy="50%" outerRadius={60} dataKey="value" label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}>
+                                        {nutritionData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
+                                    </Pie>
+                                    <Tooltip formatter={(value, name) => [`${value}g`, name]} />
+                                </PieChart>
+                            </ResponsiveContainer>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm mt-2">
+                                <span className="text-muted-foreground">Sugars</span><span className="text-right">{n.sugar} g</span>
+                                <span className="text-muted-foreground">Saturated fat</span><span className="text-right">{n.saturatedFat ?? '–'} g</span>
+                                <span className="text-muted-foreground">Fibre</span><span className="text-right">{n.fiber ?? '–'} g</span>
+                                <span className="text-muted-foreground">Salt</span><span className="text-right">{n.salt ?? '–'} g</span>
+                            </div>
+                            {details.source && <p className="text-xs text-muted-foreground mt-3">Source: {details.source}</p>}
+                        </>) : <p className="text-muted-foreground">No nutrition data stored for this snack.</p>}
                     </Card>
                     <Card className="p-6">
                         <h3 className="text-xl font-bold mb-3">{details.classification === 'Healthy' ? 'Variations' : 'Healthier Alternatives'}</h3>
-                        <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                            {(details.classification === 'Healthy' ? details.variations : details.alternatives).map((item, i) => <li key={i}>{item}</li>)}
-                        </ul>
+                        {related?.length ? (
+                            <ul className="space-y-2">
+                                {related.map(item => (
+                                    <li key={item.code ?? item.name}>
+                                        <button onClick={() => openSnack(item)} className="flex w-full items-center gap-2 text-left text-muted-foreground hover:text-foreground">
+                                            {item.prediction && <GradeBadge grade={item.prediction.grade} className="h-6 w-6 text-xs flex-shrink-0" />}
+                                            <span className="flex-1">{item.name}</span>
+                                            <ChevronRightIcon className="h-4 w-4" />
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : relatedNames.length ? (
+                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+                                {relatedNames.map((item, i) => <li key={i}>{item}</li>)}
+                            </ul>
+                        ) : <p className="text-muted-foreground">None found in the same category for your profile.</p>}
+                        {related?.length ? <p className="text-xs text-muted-foreground mt-3">{details.classification === 'Healthy' ? 'Closest nutrient profile in the same category, graded at least as well.' : 'Same category, better model score.'}</p> : null}
                     </Card>
                 </div>
                 
@@ -608,6 +738,7 @@ export const SnackDetailPage = () => {
 export const LogPage = () => {
     const { loggedSnacks } = useUser();
     const navigate = useNavigate();
+    const openSnack = useOpenSnack();
 
     return (
         <div>
@@ -615,7 +746,7 @@ export const LogPage = () => {
             <PageTitle title="Snack Log" subtitle="Your snacking history" icon={<BookOpenIcon className="h-6 w-6"/>} />
             <div className="space-y-4">
                 {loggedSnacks.length > 0 ? loggedSnacks.map(log => (
-                    <Card key={log.id} className="p-4 cursor-pointer" onClick={() => navigate(`/snack/${encodeURIComponent(log.snack.name)}`)}>
+                    <Card key={log.id} className="p-4 cursor-pointer" onClick={() => openSnack(log.snack)}>
                         <div className="flex justify-between items-start gap-4">
                            <div className="flex-1">
                                 <h3 className="font-bold">{log.snack.name}</h3>
@@ -660,9 +791,9 @@ export const AnalyticsPage = () => {
                 const entry = acc.find(d => d.date === log.date);
                 if (entry) {
                     entry.count++;
-                    entry.calories += log.snack.nutrition.calories;
+                    entry.calories += snackCalories(log.snack);
                 } else {
-                    acc.push({ date: log.date, count: 1, calories: log.snack.nutrition.calories });
+                    acc.push({ date: log.date, count: 1, calories: snackCalories(log.snack) });
                 }
                 return acc;
             }, [] as { date: string; count: number; calories: number }[]).reverse();
@@ -733,7 +864,7 @@ export const AnalyticsPage = () => {
 };
 
 
-const CameraView: React.FC<{ onCapture: (dataUrl: string) => void; onClose: () => void }> = ({ onCapture, onClose }) => {
+const CameraView: React.FC<{ onCapture: (dataUrl: string) => void; onClose: () => void; onError: (message: string) => void }> = ({ onCapture, onClose, onError }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -752,7 +883,7 @@ const CameraView: React.FC<{ onCapture: (dataUrl: string) => void; onClose: () =
                     stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
                     if (videoRef.current) videoRef.current.srcObject = stream;
                 } catch (finalErr) {
-                    console.error("Error accessing camera:", finalErr);
+                    onError("Could not open a camera. Check the browser's camera permission, or upload a photo instead.");
                     onClose();
                 }
             }
@@ -763,7 +894,7 @@ const CameraView: React.FC<{ onCapture: (dataUrl: string) => void; onClose: () =
         return () => {
             stream?.getTracks().forEach(track => track.stop());
         };
-    }, [onClose]);
+    }, [onClose, onError]);
 
     const handleCapture = () => {
         if (videoRef.current && canvasRef.current) {
@@ -800,7 +931,10 @@ export const ImageClassifierPage = () => {
     const [error, setError] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
     const navigate = useNavigate();
+    const openSnack = useOpenSnack();
     const [showCamera, setShowCamera] = useState(false);
+    const [barcode, setBarcode] = useState('');
+    const closeCamera = useCallback(() => setShowCamera(false), []);
     
     const fileToDataUrl = (file: File): Promise<string> => {
         return new Promise((resolve, reject) => {
@@ -834,10 +968,7 @@ export const ImageClassifierPage = () => {
         setError('');
         setResult(null);
         try {
-            const base64Image = image.src.split(',')[1];
-            const mimeType = image.file.type;
-            const res = await classifySnackFromImage(base64Image, mimeType);
-            setResult(res);
+            setResult(await classifySnackFromImage(image.file));
         } catch (e: any) {
             setError(e.message);
         } finally {
@@ -857,7 +988,7 @@ export const ImageClassifierPage = () => {
             <BackButton />
             <PageTitle title="Scan a Snack" subtitle="Use your camera or upload an image" icon={<CameraIcon className="h-6 w-6"/>} />
             
-            {showCamera && <CameraView onCapture={handleCameraCapture} onClose={() => setShowCamera(false)} />}
+            {showCamera && <CameraView onCapture={handleCameraCapture} onClose={closeCamera} onError={setError} />}
 
             <div
                 onDragEnter={(e) => { e.preventDefault(); setIsDragging(true); }}
@@ -894,6 +1025,12 @@ export const ImageClassifierPage = () => {
                  <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Upload Image</Button>
                  <Button variant="secondary" onClick={() => setShowCamera(true)}>Use Your Camera</Button>
             </div>
+            <p className="text-sm text-muted-foreground mt-2">Photograph the barcode. It is read on this computer and looked up in the local product catalogue.</p>
+
+            <form className="flex gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); if (/^\d{4,14}$/.test(barcode.trim())) navigate(`/snack/${barcode.trim()}`); else setError('A barcode is 4 to 14 digits.'); }}>
+                <input type="text" inputMode="numeric" value={barcode} onChange={e => setBarcode(e.target.value)} placeholder="Or type the barcode, e.g. 3017620422003" className="w-full p-2 border rounded-md bg-muted" />
+                <Button type="submit" variant="secondary">Look Up</Button>
+            </form>
             
             {image && (
                  <div className="mt-4 flex flex-col gap-2">
@@ -909,7 +1046,7 @@ export const ImageClassifierPage = () => {
             {result && (
                 <div className="mt-6 animate-slide-in-up">
                     <h2 className="text-2xl font-bold mb-4">Analysis Result</h2>
-                    <SnackCard snack={result} onClick={() => navigate(`/snack/${encodeURIComponent(result.name)}`)}/>
+                    <SnackCard snack={result} onClick={() => openSnack(result)}/>
                 </div>
             )}
         </div>
@@ -919,16 +1056,18 @@ export const ImageClassifierPage = () => {
 export const PantryPage = () => {
     const { profile, updatePantry } = useUser();
     const [newItem, setNewItem] = useState('');
-    const [results, setResults] = useState<GeneratedSnack[]>([]);
+    const [results, setResults] = useState<SnackDetails[]>([]);
+    const [unmatched, setUnmatched] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const navigate = useNavigate();
+    const openSnack = useOpenSnack();
 
     const pantryItems = profile?.pantryItems || [];
 
     const handleAddItem = () => {
-        if (newItem && !pantryItems.includes(newItem)) {
-            updatePantry([...pantryItems, newItem]);
+        const item = newItem.trim();
+        if (item && !pantryItems.includes(item)) {
+            updatePantry([...pantryItems, item]);
             setNewItem('');
         }
     };
@@ -942,9 +1081,12 @@ export const PantryPage = () => {
         setLoading(true);
         setError('');
         setResults([]);
+        setUnmatched([]);
         try {
-            const suggestions = await generatePantrySnacks(pantryItems, profile);
-            setResults(suggestions);
+            const r = await generatePantrySnacks(pantryItems, profile);
+            setResults(r.snacks);
+            setUnmatched(r.unmatched);
+            if (!r.snacks.length) setError('None of your pantry items matched a whole food in the USDA data (or all were excluded by your allergies).');
         } catch(e: any) {
             setError(e.message);
         } finally {
@@ -1002,9 +1144,10 @@ export const PantryPage = () => {
                     <h2 className="text-2xl font-bold mb-4">Ideas from your pantry...</h2>
                     <div className="space-y-4">
                         {results.map((snack, i) => (
-                             <SnackCard key={i} snack={snack} onClick={() => navigate(`/snack/${encodeURIComponent(snack.name)}`)} />
+                             <SnackCard key={i} snack={snack} onClick={() => openSnack(snack)} />
                         ))}
                     </div>
+                    <p className="text-xs text-muted-foreground mt-3">Pantry items are matched to USDA whole foods; a pair is an equal-weight mix. Grades come from a model trained on packaged snacks, so treat them as a rough guide.{unmatched.length ? ` Not found: ${unmatched.join(', ')}.` : ''}</p>
                 </div>
             )}
         </div>
@@ -1093,10 +1236,20 @@ export const JournalPage = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [analysisResult, setAnalysisResult] = useState<Omit<JournalEntry, 'id' | 'timestamp' | 'text'> | null>(null);
-    const navigate = useNavigate();
+    const openSnack = useOpenSnack();
+    const recognitionRef = useRef<any>(null);
 
     const handleMicClick = () => {
-        if (!recognition) return;
+        if (!SpeechRecognitionCtor) return;
+        if (!recognitionRef.current) {
+            const r = new SpeechRecognitionCtor();
+            r.continuous = false;
+            r.lang = 'en-US';
+            r.interimResults = false;
+            r.maxAlternatives = 1;
+            recognitionRef.current = r;
+        }
+        const recognition = recognitionRef.current;
         if (isListening) {
             recognition.stop();
             setIsListening(false);
@@ -1152,7 +1305,7 @@ export const JournalPage = () => {
                         placeholder="I'm feeling a bit stressed today because..."
                         className="w-full p-2 pr-12 border rounded-md bg-muted resize-none"
                     />
-                    {recognition && (
+                    {SpeechRecognitionCtor && (
                          <Button onClick={handleMicClick} variant="ghost" className={`absolute top-2 right-2 !p-2 rounded-full ${isListening ? 'animate-pulse bg-destructive/20' : ''}`}>
                             <MicIcon className={`h-5 w-5 ${isListening ? 'text-destructive' : ''}`}/>
                         </Button>
@@ -1170,7 +1323,13 @@ export const JournalPage = () => {
                     <h2 className="text-2xl font-bold mb-4">Today's Reflection</h2>
                     <Card className="p-6">
                         <p className="text-muted-foreground mb-4">We detected your mood as <span className="font-bold text-primary">{analysisResult.detectedMood}</span>. For a little boost, here's a snack suggestion:</p>
-                        <SnackCard snack={analysisResult.suggestion} onClick={() => navigate(`/snack/${encodeURIComponent(analysisResult.suggestion.name)}`)}/>
+                        <SnackCard snack={analysisResult.suggestion} onClick={() => openSnack(analysisResult.suggestion)}/>
+                        {analysisResult.moodProbabilities && (
+                            <p className="text-xs text-muted-foreground mt-4">
+                                Mood model confidence: {Object.entries(analysisResult.moodProbabilities).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([m, p]) => `${m} ${Math.round((p ?? 0) * 100)}%`).join(' · ')}.
+                                {' '}The model was trained on Reddit comments (GoEmotions) and cannot detect Tired.
+                            </p>
+                        )}
                     </Card>
                 </div>
             )}
@@ -1226,7 +1385,7 @@ export const SettingsPage = () => {
                 <div>
                      <h2 className="text-2xl font-bold mb-4">Your Profile</h2>
                      <Card className="p-6">
-                        <ProfileForm initialData={profile} onSubmit={setProfile} submitText="Update Profile" />
+                        <ProfileForm initialData={profile} onSubmit={setProfile} submitText="Update Profile" successMessage="Profile updated successfully!" />
                      </Card>
                 </div>
                 <div>
@@ -1234,6 +1393,169 @@ export const SettingsPage = () => {
                      <AppearanceSettings />
                 </div>
             </div>
+        </div>
+    );
+};
+
+const LABEL_FIELDS: [keyof NutrientInput, string, boolean][] = [
+    ['energy_kcal', 'Energy (kcal)', true], ['fat', 'Fat (g)', true], ['saturated_fat', 'Saturated fat (g)', true],
+    ['carbohydrates', 'Carbohydrates (g)', true], ['sugars', 'Sugars (g)', true], ['proteins', 'Protein (g)', true],
+    ['salt', 'Salt (g)', true], ['fiber', 'Fibre (g, optional)', false], ['fruits_veg_legumes', 'Fruit/veg/legumes (%, optional)', false],
+];
+
+const COMPARE_ROWS: [string, (s: GeneratedSnack) => React.ReactNode][] = [
+    ['Model grade', s => s.prediction ? <GradeBadge grade={s.prediction.grade} className="h-8 w-8 text-base" /> : '–'],
+    ['Official grade', s => s.officialGrade ? <GradeBadge grade={s.officialGrade} className="h-8 w-8 text-base" /> : '–'],
+    ['Model score', s => s.prediction ? `${s.prediction.score}/100` : '–'],
+    ['Energy', s => `${Math.round(s.nutrition?.calories ?? 0)} kcal`],
+    ['Sugars', s => `${s.nutrition?.sugar ?? '–'} g`],
+    ['Saturated fat', s => `${s.nutrition?.saturatedFat ?? '–'} g`],
+    ['Salt', s => `${s.nutrition?.salt ?? '–'} g`],
+    ['Fibre', s => `${s.nutrition?.fiber ?? '–'} g`],
+    ['Protein', s => `${s.nutrition?.protein ?? '–'} g`],
+];
+
+export const ComparePage = () => {
+    const openSnack = useOpenSnack();
+    const [name, setName] = useState('My snack');
+    const [label, setLabel] = useState<Record<string, string>>({});
+    const [labelResult, setLabelResult] = useState<{ snack: GeneratedSnack; nutrients: NutrientInput } | null>(null);
+    const [query, setQuery] = useState('');
+    const [hits, setHits] = useState<GeneratedSnack[] | null>(null);
+    const [picked, setPicked] = useState<{ snack: GeneratedSnack; input: CompareInput }[]>([]);
+    const [comparison, setComparison] = useState<{ items: GeneratedSnack[]; bestIndex: number } | null>(null);
+    const [loading, setLoading] = useState('');
+    const [error, setError] = useState('');
+
+    const run = async (what: string, fn: () => Promise<void>) => {
+        setLoading(what);
+        setError('');
+        try { await fn(); } catch (e: any) { setError(e.message); } finally { setLoading(''); }
+    };
+
+    const handlePredict = (e: React.FormEvent) => {
+        e.preventDefault();
+        const nutrients: Record<string, number | null> = {};
+        for (const [key, title, required] of LABEL_FIELDS) {
+            const raw = (label[key] ?? '').trim();
+            if (!raw && !required) { nutrients[key] = null; continue; }
+            const v = Number(raw);
+            if (!raw || !Number.isFinite(v) || v < 0) { setError(`${title}: enter a number of 0 or more.`); return; }
+            nutrients[key] = v;
+        }
+        run('predict', async () => {
+            const snack = await predictLabel(name || 'My snack', nutrients as NutrientInput);
+            setLabelResult({ snack, nutrients: nutrients as NutrientInput });
+        });
+    };
+
+    const addToCompare = (snack: GeneratedSnack, input: CompareInput) => {
+        setComparison(null);
+        setPicked(p => p.length >= 4 || p.some(x => x.snack.name === snack.name) ? p : [...p, { snack, input }]);
+    };
+
+    const inputClasses = "w-full p-2 border rounded-md bg-muted";
+
+    return (
+        <div>
+            <BackButton />
+            <PageTitle title="Check & Compare" subtitle="Grade your own nutrition label, or compare up to 4 snacks" icon={<ScaleIcon className="h-6 w-6"/>} />
+
+            <Card className="p-6">
+                <h3 className="text-xl font-bold mb-1">Check a Nutrition Label</h3>
+                <p className="text-sm text-muted-foreground mb-4">Copy the per-100 g column from the pack.</p>
+                <form onSubmit={handlePredict} className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-1">Snack name</label>
+                        <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={120} className={inputClasses} />
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                        {LABEL_FIELDS.map(([key, title]) => (
+                            <div key={key}>
+                                <label className="block text-sm font-medium mb-1">{title}</label>
+                                <input type="number" step="any" min="0" value={label[key] ?? ''} onChange={e => setLabel({ ...label, [key]: e.target.value })} className={inputClasses} />
+                            </div>
+                        ))}
+                    </div>
+                    <Button type="submit" disabled={loading === 'predict'} className="w-full !py-3">
+                        {loading === 'predict' ? <Spinner className="h-5 w-5"/> : 'Predict Grade'}
+                    </Button>
+                </form>
+            </Card>
+
+            {labelResult && (
+                <div className="mt-6 space-y-4 animate-slide-in-up">
+                    <SnackCard snack={labelResult.snack} onClick={() => openSnack(labelResult.snack)} />
+                    {labelResult.snack.prediction && <PredictionCard prediction={labelResult.snack.prediction} />}
+                    <Button variant="secondary" className="w-full" onClick={() => addToCompare(labelResult.snack, { name: labelResult.snack.name, nutrients: labelResult.nutrients })}>Add to Comparison</Button>
+                </div>
+            )}
+
+            <Card className="p-6 mt-6">
+                <h3 className="text-xl font-bold mb-3">Compare Snacks</h3>
+                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (query.trim().length >= 2) run('search', async () => setHits(await searchSnacks(query.trim()))); }}>
+                    <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search the catalogue, e.g. oreo, almonds, crisps" className={inputClasses} />
+                    <Button type="submit" variant="secondary" disabled={loading === 'search'}>{loading === 'search' ? <Spinner className="h-5 w-5"/> : 'Search'}</Button>
+                </form>
+                {hits && (
+                    <div className="mt-4 space-y-2">
+                        {hits.length === 0 && <p className="text-muted-foreground">No products found.</p>}
+                        {hits.map(h => (
+                            <div key={h.code} className="flex items-center gap-3">
+                                {h.prediction ? <GradeBadge grade={h.prediction.grade} className="h-6 w-6 text-xs flex-shrink-0" /> : null}
+                                <span className="flex-1 text-sm">{h.name}</span>
+                                <Button variant="ghost" className="!p-2" onClick={() => addToCompare(h, { code: h.code! })} disabled={picked.length >= 4}><PlusIcon className="h-4 w-4"/></Button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+                {picked.length > 0 && (
+                    <div className="mt-6">
+                        <div className="flex flex-wrap gap-2">
+                            {picked.map(p => (
+                                <div key={p.snack.name} className="flex items-center gap-2 bg-secondary rounded-full px-3 py-1 text-sm">
+                                    <span>{p.snack.name}</span>
+                                    <button onClick={() => { setComparison(null); setPicked(picked.filter(x => x !== p)); }} className="text-muted-foreground hover:text-destructive">
+                                        <Trash2Icon className="h-4 w-4"/>
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                        <Button className="w-full mt-4" disabled={picked.length < 2 || loading === 'compare'} onClick={() => run('compare', async () => setComparison(await compareSnacks(picked.map(p => p.input))))}>
+                            {loading === 'compare' ? <Spinner className="h-5 w-5"/> : picked.length < 2 ? 'Add at least 2 snacks' : `Compare ${picked.length} Snacks`}
+                        </Button>
+                    </div>
+                )}
+            </Card>
+
+            {error && <ErrorDisplay message={error}/>}
+
+            {comparison && (
+                <Card className="p-6 mt-6 overflow-x-auto animate-slide-in-up">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr>
+                                <th></th>
+                                {comparison.items.map((s, i) => (
+                                    <th key={i} className={`p-2 text-left align-bottom ${i === comparison.bestIndex ? 'text-primary dark:text-primary-dark' : ''}`}>
+                                        {i === comparison.bestIndex && <span className="block text-xs font-semibold uppercase">Best by model score</span>}
+                                        {s.name}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {COMPARE_ROWS.map(([title, cell]) => (
+                                <tr key={title} className="border-t border-black/5 dark:border-white/10">
+                                    <td className="p-2 text-muted-foreground whitespace-nowrap">{title}</td>
+                                    {comparison.items.map((s, i) => <td key={i} className={`p-2 ${i === comparison.bestIndex ? 'bg-primary/5' : ''}`}>{cell(s)}</td>)}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <p className="text-xs text-muted-foreground mt-3">Nutrition per 100 g. Grades are model predictions; the official grade is shown where the product has one.</p>
+                </Card>
+            )}
         </div>
     );
 };
