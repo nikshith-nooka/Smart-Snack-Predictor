@@ -32,21 +32,21 @@
       "macro_f1": 0.7031399809424738,
       "roc_auc_ovr_macro": 0.9577384171236007,
       "within_one_grade": 0.9855478133126874,
-      "fit_seconds": 1.6
+      "fit_seconds": 1.5
     },
     "random_forest": {
       "accuracy": 0.9435411827764874,
       "macro_f1": 0.8785408269992672,
-      "roc_auc_ovr_macro": 0.9938338444291454,
+      "roc_auc_ovr_macro": 0.9938338440822531,
       "within_one_grade": 0.9915629404641375,
-      "fit_seconds": 5.5
+      "fit_seconds": 5.6
     },
     "hist_gradient_boosting": {
       "accuracy": 0.9538046175530542,
       "macro_f1": 0.8917706528278841,
       "roc_auc_ovr_macro": 0.9949139263434246,
       "within_one_grade": 0.991602644273718,
-      "fit_seconds": 11.7
+      "fit_seconds": 10.4
     }
   },
   "selected_model": "hist_gradient_boosting",
