@@ -53,6 +53,15 @@ def test_model_predicts_valid_distribution(client):
     assert {e["feature"] for e in p["explanation"]} == set(state["model"].features)
 
 
+def test_explanation_adds_up_to_gap_from_typical_snack(client):
+    from app.main import state
+    m = state["model"]
+    p = m.predict(LABEL)
+    expected = m.summarize(m.proba(m.frame([LABEL])))["expected_rank"][0]
+    typical = m.summarize(m.proba(m.frame([m.reference])))["expected_rank"][0]
+    assert abs(sum(e["impact"] for e in p["explanation"]) - (expected - typical)) < 0.01
+
+
 def test_more_sugar_never_improves_score(client):
     from app.main import state
     m = state["model"]
