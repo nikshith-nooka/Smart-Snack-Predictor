@@ -1,6 +1,6 @@
 """Train the Nutri-Score grade (A-E) classifier from per-100 g nutrients.
 
-Features are the 8 nutrient columns only. The official Nutri-Score grade is the
+Features are the 8 per-100 g nutrients plus the optional fruit/veg/legumes %. The official Nutri-Score grade is the
 label; no score or grade column is ever a feature.
 
 Usage: python -m ml.train_nutriscore            (from backend/)
@@ -20,7 +20,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from ml.build_dataset import GRADES, NUTRIENTS, PROCESSED
+from ml.build_dataset import FEATURES, FVL, GRADES, PROCESSED
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
 SEED = 42
@@ -62,7 +62,7 @@ def evaluate(model, X, y) -> dict:
 def main() -> None:
     df = pd.read_parquet(PROCESSED / "snacks.parquet")
     df = df[df["nutriscore_grade"].isin(GRADES)]
-    assert not {"nutriscore_grade", "nutriscore_score"} & set(NUTRIENTS), "label leaked into features"
+    assert not [f for f in FEATURES if "nutriscore" in f or "nutrition" in f], "label leaked into features"
     train, val, test = split(df)
     print(f"labelled={len(df):,}  train={len(train):,}  val={len(val):,}  test={len(test):,}")
     print(df["nutriscore_grade"].value_counts().sort_index().to_string())
@@ -70,8 +70,8 @@ def main() -> None:
     results = {}
     for name, model in candidates().items():
         t = time.time()
-        model.fit(train[NUTRIENTS], train["nutriscore_grade"])
-        results[name] = {**evaluate(model, val[NUTRIENTS], val["nutriscore_grade"]), "fit_seconds": round(time.time() - t, 1)}
+        model.fit(train[FEATURES], train["nutriscore_grade"])
+        results[name] = {**evaluate(model, val[FEATURES], val["nutriscore_grade"]), "fit_seconds": round(time.time() - t, 1)}
         print(f"{name:24s} val " + "  ".join(f"{k}={v:.3f}" for k, v in results[name].items()))
     best = max(results, key=lambda n: results[n]["macro_f1"])
     print(f"selected: {best} (highest validation macro-F1)")
@@ -79,32 +79,37 @@ def main() -> None:
     # Refit the chosen model on train+val; touch the test split exactly once.
     final = candidates()[best]
     trval = pd.concat([train, val])
-    final.fit(trval[NUTRIENTS], trval["nutriscore_grade"])
-    test_metrics = evaluate(final, test[NUTRIENTS], test["nutriscore_grade"])
-    pred = final.predict(test[NUTRIENTS])
+    final.fit(trval[FEATURES], trval["nutriscore_grade"])
+    test_metrics = evaluate(final, test[FEATURES], test["nutriscore_grade"])
+    pred = final.predict(test[FEATURES])
     report = classification_report(test["nutriscore_grade"], pred, labels=GRADES, output_dict=True, zero_division=0)
     print(classification_report(test["nutriscore_grade"], pred, labels=GRADES, zero_division=0))
     print("test " + "  ".join(f"{k}={v:.3f}" for k, v in test_metrics.items()))
+    # Users typing a label rarely know the fruit/veg %: same model, same test rows, that feature blanked.
+    no_fvl = evaluate(final, test[FEATURES].assign(**{FVL: np.nan}), test["nutriscore_grade"])
+    print("test, fruit/veg/legumes blanked " + "  ".join(f"{k}={v:.3f}" for k, v in no_fvl.items()))
 
     metrics = {
         "trained_at": time.strftime("%Y-%m-%d"),
-        "features": NUTRIENTS,
+        "features": FEATURES,
+        "fvl_fill_rate": float(df[FVL].notna().mean()),
         "label": "nutriscore_grade (official Open Food Facts value)",
         "split": {"train": len(train), "validation": len(val), "test": len(test), "seed": SEED},
         "class_counts": df["nutriscore_grade"].value_counts().sort_index().to_dict(),
         "validation": results,
         "selected_model": best,
         "test": test_metrics,
+        "test_fvl_blanked": no_fvl,
         "test_per_class": {g: report[g] for g in GRADES},
         "test_confusion_matrix": {"labels": GRADES, "matrix": confusion_matrix(test["nutriscore_grade"], pred, labels=GRADES).tolist()},
     }
     MODELS.mkdir(exist_ok=True)
     joblib.dump({
         "model": final,
-        "features": NUTRIENTS,
+        "features": FEATURES,
         "classes": list(final.classes_),
         # Reference point for explanations: a typical labelled snack.
-        "reference": trval[NUTRIENTS].median().to_dict(),
+        "reference": trval[FEATURES].median().to_dict(),
         "version": f"{best}-{metrics['trained_at']}",
     }, MODELS / "nutriscore.joblib", compress=3)
     (MODELS / "nutriscore_metrics.json").write_text(json.dumps(metrics, indent=2, default=float))
