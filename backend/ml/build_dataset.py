@@ -87,9 +87,10 @@ def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
     df["nutriscore_grade"] = df["nutriscore_grade"].where(df["nutriscore_grade"].isin(GRADES))
     df["code"] = df["code"].astype(str).str.strip()
     df = df.drop_duplicates(subset="code")
-    # Same product entered under several barcodes would leak between train and test.
+    # Same product entered under several barcodes would leak between train and test. Every barcode
+    # stays in the catalogue (so scans find it); repeats are flagged and left out of training.
     key = df["product_name"].str.lower() + "|" + df["brands"].fillna("").str.lower() + "|" + df[NUTRIENTS].round(1).fillna(-1).astype(str).agg("|".join, axis=1)
-    df = df[~key.duplicated()]
+    duplicate = key.duplicated()
 
     analysis = df["ingredients_analysis_tags"]
     labels = df["labels_tags"]
@@ -108,6 +109,7 @@ def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
         "ingredients": df["ingredients_text"].fillna("").str.slice(0, 1500),
         "image_url": df["image_small_url"].fillna(df["image_url"]).fillna(""),
         "nutriscore_grade": df["nutriscore_grade"],
+        "duplicate": duplicate,
         **{n: df[n].astype("float32") for n in NUTRIENTS},
         FVL: numeric_between(df, "fruits-vegetables-legumes_100g", 0, 100),
         "serving_g": numeric_between(df, "serving_quantity", 1, 1000),
@@ -129,7 +131,9 @@ def build_snacks() -> pd.DataFrame:
         print(f"  scanned {seen:,} rows, kept {sum(map(len, parts)):,} snack rows", flush=True)
     raw = pd.concat(parts, ignore_index=True)
     out = finalize_off(raw)
-    print(f"snacks: {len(raw):,} raw snack rows -> {len(out):,} clean ({out['nutriscore_grade'].notna().sum():,} with official grade)")
+    labelled = out["nutriscore_grade"].notna()
+    print(f"snacks: {len(raw):,} raw snack rows -> {len(out):,} clean barcodes, {(~out['duplicate']).sum():,} distinct products; "
+          f"{(labelled & ~out['duplicate']).sum():,} distinct products with an official grade (training pool)")
     return out
 
 
