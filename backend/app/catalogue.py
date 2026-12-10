@@ -98,6 +98,7 @@ class Catalogue:
         df["predicted_grade"], df["health_score"] = s["grade"], s["score"]
         df["search"] = (df["name"] + " " + df["brand"]).str.lower()
         df["tags"] = (df["name"] + " " + df["categories"] + " " + df["subgroup"]).str.lower()
+        df["allergy_text"] = df["tags"] + " " + df["ingredients"].str.lower()
         self.df = df.set_index("code", drop=False)  # every barcode, for lookup and search
         # Suggestions come from one row per product, in the snack groups only: the bare en:snacks tag also
         # covers flour, tofu and tinned vegetables. Supplements and near-zero-energy items are dropped too.
@@ -135,9 +136,8 @@ class Catalogue:
         declared = df["allergens"] + "," + df["traces"]
         for t in tags:
             m &= ~declared.str.contains(t, regex=False)
-        for w in words:  # ingredient text, plus name and English category tags (labels in any language)
-            m &= ~df["ingredients"].str.lower().str.contains(w, regex=False)
-            m &= ~df["tags"].str.contains(w, regex=False)
+        if words:  # ingredient text, name and English category tags, in one regex pass
+            m &= ~df["allergy_text"].str.contains("|".join(map(re.escape, words)))
         return m
 
     def applied_rules(self, diets, allergies, craving="", activity="", mood="", goals=(), time_of_day=None) -> list[str]:
