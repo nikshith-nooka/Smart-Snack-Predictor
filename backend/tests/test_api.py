@@ -175,3 +175,11 @@ def test_mood(client):
     assert body["mood"] == "Stressed" and "Tired" not in body["probabilities"]
     assert body["suggestion"]["code"]
     assert client.post("/api/mood", json={"text": "hi"}).status_code == 422
+
+
+@pytest.mark.skipif(not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(), reason="frontend not built")
+def test_spa_fallback_and_no_traversal(client):
+    assert "<!DOCTYPE html>" in client.get("/dashboard").text
+    leak = client.get("/..%2f..%2fbackend%2fapp%2fmain.py").text
+    assert "FastAPI" not in leak and "<!DOCTYPE html>" in leak
+    assert client.get("/api/unknown").status_code == 404
