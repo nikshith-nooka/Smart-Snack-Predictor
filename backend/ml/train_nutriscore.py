@@ -78,6 +78,9 @@ def main() -> None:
         model.fit(train[FEATURES], train["nutriscore_grade"])
         results[name] = {**evaluate(model, val[FEATURES], val["nutriscore_grade"]), "fit_seconds": round(time.time() - t, 1)}
         print(f"{name:24s} val " + "  ".join(f"{k}={v:.3f}" for k, v in results[name].items()))
+        val_report = classification_report(val["nutriscore_grade"], model.predict(val[FEATURES]), labels=GRADES,
+                                           output_dict=True, zero_division=0)
+        results[name]["per_class"] = {g: val_report[g] for g in GRADES}
     best = max(results, key=lambda n: results[n]["macro_f1"])
     print(f"selected: {best} (highest validation macro-F1)")
 
