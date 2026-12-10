@@ -88,7 +88,7 @@ def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
     df["code"] = df["code"].astype(str).str.strip()
     df = df.drop_duplicates(subset="code")
     # Same product entered under several barcodes would leak between train and test.
-    key = df["product_name"].str.lower() + "|" + df["brands"].fillna("").str.lower() + "|" + df[NUTRIENTS].round(1).astype(str).agg("|".join, axis=1)
+    key = df["product_name"].str.lower() + "|" + df["brands"].fillna("").str.lower() + "|" + df[NUTRIENTS].round(1).fillna(-1).astype(str).agg("|".join, axis=1)
     df = df[~key.duplicated()]
 
     analysis = df["ingredients_analysis_tags"]
