@@ -10,8 +10,21 @@ GRADE_LABELS = ["A", "B", "C", "D", "E"]
 NUTRIENT_LABELS = {
     "energy_kcal": ("Energy", "kcal"), "fat": ("Fat", "g"), "saturated_fat": ("Saturated fat", "g"),
     "carbohydrates": ("Carbohydrates", "g"), "sugars": ("Sugars", "g"), "fiber": ("Fibre", "g"),
-    "proteins": ("Protein", "g"), "salt": ("Salt", "g"),
+    "proteins": ("Protein", "g"), "salt": ("Salt", "g"), "fruits_veg_legumes": ("Fruit, veg & legumes", "%"),
 }
+
+
+def reason_text(pred: dict) -> str:
+    """One line for a snack card, built only from the model's own explanation."""
+    parts = []
+    for e in pred["explanation"]:
+        if e["direction"] == "neutral" or e["value"] is None or len(parts) == 2:
+            continue
+        level = "high" if e["value"] > e["typical"] else "low"
+        parts.append(f"{level} {e['label'].lower()} ({e['value']:g} {e['unit']} vs typical {e['typical']:g})")
+    top = max(pred["probabilities"].values())
+    text = f"Model predicts Nutri-Score {pred['grade']} ({top:.0%})"
+    return text + (": " + ", ".join(parts) if parts else "")
 
 
 class NutriScoreModel:
@@ -76,6 +89,7 @@ class NutriScoreModel:
 class MoodModel:
     def __init__(self, path: Path = MODELS_DIR / "mood.joblib"):
         self.model = joblib.load(path)
+        self.labels = list(self.model.classes_)
 
     def predict(self, text: str) -> dict:
         p = self.model.predict_proba([text])[0]
