@@ -71,7 +71,7 @@ Note on the protocol: the training script was run three times on the identical t
 
 ## Explanations
 
-Each prediction lists per-nutrient contributions: exact Shapley values of the expected grade (0 = A … 4 = E) against a "typical snack" (the training median). All 2^9 = 512 nutrient subsets are evaluated, so the contributions add up to the full difference between this product and the typical snack (`test_explanation_adds_up_to_gap_from_typical_snack`). Because the typical snack is already near E, the "why" of a product graded E can be small. The reason line leads with factors pointing the same way as the grade.
+Each prediction lists per-nutrient contributions: exact Shapley values of the expected grade (0 = A … 4 = E) against a "typical snack" (the training median). All 2^9 = 512 nutrient subsets are evaluated, so the contributions add up to the full difference between this product and the typical snack (`test_explanation_adds_up_to_gap_from_typical_snack`). Because the typical snack is already near E, the "why" of a product graded E can be small. The reason line leads with factors pointing the same way as the grade. The ▲/▼ direction comes from these contributions, but the words High/Medium/Low follow the UK FSA front-of-pack thresholds per 100 g (sugars ≤5 / >22.5 g, fat ≤3 / >17.5 g, saturates ≤1.5 / >5 g, salt ≤0.3 / >1.5 g), not the comparison with the typical snack; fibre and protein are only ever called "high", per the EU claims (fibre ≥6 g/100 g, protein ≥20 % of energy). Medium values are left out of the one-line reason.
 
 ## Limitations
 
