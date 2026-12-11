@@ -45,8 +45,7 @@ const getStorageItem = <T,>(key: string, defaultValue: T): T => {
   try {
     const item = localStorage.getItem(key);
     return item ? JSON.parse(item) : defaultValue;
-  } catch (error) {
-    console.warn(`Error reading ${key} from localStorage`, error);
+  } catch {
     return defaultValue;
   }
 };
@@ -54,8 +53,8 @@ const getStorageItem = <T,>(key: string, defaultValue: T): T => {
 const setStorageItem = <T,>(key: string, value: T) => {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    console.warn(`Error saving ${key} to localStorage`, error);
+  } catch {
+    // Storage full or blocked: the app keeps working for this session.
   }
 };
 
