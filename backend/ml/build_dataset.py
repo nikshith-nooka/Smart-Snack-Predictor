@@ -108,6 +108,7 @@ def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
         "traces": df["traces_tags"].fillna(""),
         "ingredients": df["ingredients_text"].fillna("").str.slice(0, 1500),
         "image_url": df["image_small_url"].fillna(df["image_url"]).fillna(""),
+        "countries": df["countries_tags"].fillna(""),
         "nutriscore_grade": df["nutriscore_grade"],
         "duplicate": duplicate,
         **{n: df[n].astype("float32") for n in NUTRIENTS},
