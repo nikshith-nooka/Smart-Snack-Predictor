@@ -24,14 +24,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
         res = await fetch(path, init);
     } catch {
-        throw new Error('Cannot reach the local Smart Snack server. Is the backend running?');
+        throw new Error("We couldn't connect. Check your connection and try again.");
     }
     if (!res.ok) {
         const body = await res.json().catch(() => null);
         const detail = body?.detail;
-        throw new Error(typeof detail === 'string' ? detail
-            : Array.isArray(detail) ? detail.map((d: any) => d.msg).join('; ')
-            : `Request failed (${res.status})`);
+        // Our own messages are plain strings; validation lists and server errors get a friendly line.
+        throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.');
     }
     return res.json();
 }
@@ -51,9 +50,10 @@ export const toNutrition = (n: ApiNutrients): Nutrition => ({
 export const toSnack = (s: ApiSnack): GeneratedSnack => {
     const grade = s.prediction?.grade ?? s.predicted_grade ?? 'C';
     return {
-        name: s.brand ? `${s.name} (${s.brand})` : s.name,
+        // Some catalogue names are all lower case ("tea matzos"): capitalise the first letter.
+        name: (n => n.charAt(0).toUpperCase() + n.slice(1))(s.brand ? `${s.name} (${s.brand})` : s.name),
         classification: classify(grade),
-        reason: s.reason ?? `Model predicts Nutri-Score ${grade}`,
+        reason: s.reason ?? '',
         code: s.code ?? undefined,
         brand: s.brand,
         imageUrl: s.image_url ?? undefined,
@@ -103,15 +103,17 @@ export const getSnackDetails = async (code: string, profile: UserProfile): Promi
     };
 };
 
+/** One row per product name: the same snack is often listed under several barcodes. */
 export const searchSnacks = async (q: string): Promise<GeneratedSnack[]> =>
-    (await request<ApiSnack[]>(`/api/snacks?q=${encodeURIComponent(q)}&limit=10`)).map(toSnack);
+    (await request<ApiSnack[]>(`/api/snacks?q=${encodeURIComponent(q)}&limit=20`)).map(toSnack)
+        .filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).slice(0, 10);
 
 /** Photo -> barcode -> catalogue product. */
 export const classifySnackFromImage = async (file: File): Promise<GeneratedSnack> => {
     const form = new FormData();
     form.append('image', file);
     const r = await request<{ barcodes: string[]; products: ApiSnack[] }>('/api/scan', { method: 'POST', body: form });
-    if (!r.products.length) throw new Error(`Read barcode ${r.barcodes.join(', ')}, but it is not in the local catalogue.`);
+    if (!r.products.length) throw new Error(`We read barcode ${r.barcodes.join(', ')}, but we don't have that product yet.`);
     return toSnack(r.products[0]);
 };
 
@@ -125,12 +127,12 @@ export const generatePantrySnacks = async (items: string[], profile: UserProfile
     const snacks = r.items.map((p): SnackDetails => ({
         ...toSnack({ name: p.name, nutrients: p.nutrients, prediction: p.prediction, reason: p.reason }),
         nutrition: toNutrition(p.nutrients),
-        ingredients: p.ingredients.map(i => `${i.item}: ${i.matched_food} (USDA FDC ${i.fdc_id})`),
+        ingredients: p.ingredients.map(i => `${i.item}: ${i.matched_food}`),
         instructions: p.ingredients.length > 1
             ? [`Combine equal weights of ${p.ingredients.map(i => i.item).join(' and ')}.`, 'Nutrition is per 100 g of the mix.']
             : [`Portion the ${p.ingredients[0].item}.`, 'Nutrition is per 100 g.'],
         alternatives: [], variations: [], allergyConflicts: [],
-        source: 'USDA FoodData Central SR Legacy (public domain)',
+        source: 'USDA FoodData Central',
     }));
     return { snacks, unmatched: r.unmatched };
 };
@@ -138,7 +140,7 @@ export const generatePantrySnacks = async (items: string[], profile: UserProfile
 export const analyzeJournalEntry = async (text: string, profile: UserProfile): Promise<Omit<JournalEntry, 'id' | 'timestamp' | 'text'>> => {
     const r = await post<{ mood: Mood; probabilities: Record<Mood, number>; suggestion: ApiSnack | null }>(
         '/api/mood', { text, profile: profileBody(profile), seed: Date.now() % 1e6 });
-    if (!r.suggestion) throw new Error('No snack in the catalogue matches your diet and allergy settings.');
+    if (!r.suggestion) throw new Error('No snacks match your diet and allergy settings yet. You can change them in Settings.');
     return { detectedMood: r.mood, moodProbabilities: r.probabilities, suggestion: toSnack(r.suggestion) };
 };
 
