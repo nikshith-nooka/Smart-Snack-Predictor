@@ -13,7 +13,7 @@ type ApiSnack = {
     prediction?: Prediction; reason?: string;
 };
 type ApiDetail = ApiSnack & {
-    ingredients: string; diet: SnackDetails['diet']; allergens_declared: string[]; allergy_conflicts: string[];
+    ingredients: string; ingredients_incomplete: boolean; diet: SnackDetails['diet']; allergens_declared: string[]; allergy_conflicts: string[];
     alternatives: ApiSnack[]; variations: ApiSnack[]; source: string;
 };
 
@@ -92,6 +92,7 @@ export const getSnackDetails = async (code: string, profile: UserProfile): Promi
         ...toSnack(d),
         nutrition: toNutrition(d.nutrients),
         ingredients: d.ingredients ? splitIngredients(d.ingredients) : [],
+        ingredientsIncomplete: d.ingredients_incomplete,
         instructions: [],
         alternatives: alternativeItems.map(s => s.name),
         variations: variationItems.map(s => s.name),
