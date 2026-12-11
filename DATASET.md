@@ -45,16 +45,19 @@ Result: **354,052** barcodes, **344,036** distinct products, **335,818** distinc
 
 Heavily skewed: 55.2 % are E, which is what always predicting E would score.
 
-Columns kept: barcode, name, first brand, PNNS group/sub-group, category tags, diet flags (vegan / vegetarian / gluten-free from label and ingredient-analysis tags), allergen and trace tags, ingredient text, image URL, official grade, the 8 nutrients, `fruits_veg_legumes` (% from `fruits-vegetables-legumes_100g`, values outside 0–100 dropped), `serving_g` (`serving_quantity`, 1–1000 g), `duplicate`.
+Columns kept: barcode, name, first brand, PNNS group/sub-group, category tags, diet flags (vegan / vegetarian from label and ingredient-analysis tags, used to filter; `vegan_label` / `vegetarian_label` from the label only, used for the ticks on a product page; gluten-free from the label only), allergen and trace tags, ingredient text, image URL, official grade, the 8 nutrients, `fruits_veg_legumes` (% from `fruits-vegetables-legumes_100g`, values outside 0–100 dropped), `serving_g` (`serving_quantity`, 1–1000 g), `duplicate`.
 
-Fill rates over all 354,052 rows: fibre 66.7 %, fruit/veg/legumes 44.7 %, serving size 44.1 %, ingredient text 66.7 %, image URL 81.2 %, **allergen tags 11.4 %**, vegan 10.9 %, vegetarian 18.5 %, gluten-free 7.7 %.
+Fill rates over all 354,052 rows: fibre 66.7 %, fruit/veg/legumes 44.7 %, serving size 44.1 %, ingredient text 66.7 %, image URL 81.2 %, **allergen tags 11.4 %**, vegan 10.9 % (label only 5.2 %), vegetarian 18.5 % (label only 6.7 %), gluten-free 7.7 %.
+
+The two label-only columns were added on 2026-12-11 by rebuilding from the same raw file (hash above): every other column of both parquet files is identical to the previous build.
 
 Groups: Sugary snacks 237,455; Salty snacks 60,224; unknown 41,509; Cereals and potatoes 8,990; others < 2,200 each.
 
 **Known data problems**
 - Allergen tags are missing on most products. The app therefore also matches allergy words (with FR/DE/ES/IT/NL/PT translations) in names, category tags and ingredient text, and still says "check the label".
 - Categorisation is noisy: `en:snacks` covers flour, tofu and tinned vegetables, and some of those also carry snack PNNS groups. Suggestions are limited to the Sugary/Salty snack groups plus dried fruit, minus a documented list of non-snack categories (`app/catalogue.py`).
-- Names are in many languages, and some ingredient lists are incomplete (e.g. Nutella 3017620422003 lists only "sugar, palm oil").
+- Names are in many languages, and some ingredient lists are incomplete (e.g. Nutella 3017620422003 lists only "sugar, palm oil"). A product page flags a list as possibly incomplete when it has fewer than 3 items, or when one of the user's allergy words appears in the name or categories but not in the ingredients. A product with no allergen tags shows "Not provided", never "none".
+- **Language.** The export has no language column for names (its header has `product_name`, `abbreviated_product_name` and `generic_name`; no `lang`, `product_name_en` or `generic_name_en`). The app therefore treats a name as English when the product is sold in an English-speaking market, the name is plain ASCII, and it contains none of a short list of common French/Spanish/Italian/German/Dutch food words (`FOREIGN_NAME_WORDS` in `app/catalogue.py`, e.g. *de, au, chocolat, confiture, galletas, cioccolato, mit, schokolade, smaak*). This marks 111,882 of 354,052 barcodes English (was 113,720 with market + ASCII alone). It misses foreign names without a listed word and wrongly drops a few English names with loanwords ("Dulce de leche", "Pico de gallo"). Suggestions, alternatives and variations use English names whenever any English candidate exists; search covers everything.
 
 ## USDA SR Legacy → `whole_foods.parquet`
 
