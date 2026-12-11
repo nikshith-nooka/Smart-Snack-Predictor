@@ -124,13 +124,14 @@ const GradeBadge: React.FC<{ grade: Grade; className?: string }> = ({ grade, cla
     <span className={`inline-grid place-items-center rounded-lg font-bold ${grade === 'C' ? 'text-black' : 'text-white'} ${className}`} style={{ backgroundColor: GRADE_COLORS[grade] }}>{grade}</span>
 );
 
-/** Model grade and official grade, labelled separately. */
+/** Grams to at most one decimal ("2.4", "12"); a dash when not declared. */
+const fmt = (v?: number | null) => v == null ? '–' : String(Math.round(v * 10) / 10);
+
 const GradePills: React.FC<{ snack: GeneratedSnack }> = ({ snack }) => {
     if (!snack.prediction) return null;
     return (
         <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">Model <GradeBadge grade={snack.prediction.grade} className="h-5 w-5 text-xs !rounded" /></span>
-            {snack.officialGrade && <span className="flex items-center gap-1">Official <GradeBadge grade={snack.officialGrade} className="h-5 w-5 text-xs !rounded" /></span>}
+            <span className="flex items-center gap-1">Health grade <GradeBadge grade={snack.prediction.grade} className="h-5 w-5 text-xs !rounded" /></span>
         </div>
     );
 };
@@ -175,7 +176,7 @@ export const LandingPage = () => {
                 Smart Snack Predictor
             </h1>
             <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-                Your offline nutrition model. Get personalized, healthy snack recommendations based on your goals, cravings, and even what's in your pantry.
+                Your personal snack coach. Get personalized, healthy snack recommendations based on your goals, cravings, and even what's in your pantry.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-4">
                 <Button onClick={() => navigate('/onboarding')} className="animate-pulse-glow">
@@ -355,7 +356,7 @@ export const DashboardPage = () => {
                     <SparklesIcon className="h-6 w-6 text-primary dark:text-primary-dark"/>
                     <h2 className="text-xl font-semibold">Your Smart Suggestion</h2>
                 </div>
-                {loading ? <div className="flex justify-center p-4"><Spinner /></div> : error ? <ErrorDisplay message={error} /> : suggestion ? <SnackCard snack={suggestion} onClick={() => openSnack(suggestion)} /> : <p className="text-muted-foreground">No catalogue snack matches your diet and allergy settings.</p>}
+                {loading ? <div className="flex justify-center p-4"><Spinner /></div> : error ? <ErrorDisplay message={error} /> : suggestion ? <SnackCard snack={suggestion} onClick={() => openSnack(suggestion)} /> : <p className="text-muted-foreground">No snacks match your diet and allergy settings yet. You can change them in <Link to="/settings" className="underline">Settings</Link>.</p>}
             </Card>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -459,54 +460,32 @@ export const GeneratorPage = () => {
     );
 };
 
-const PredictionCard: React.FC<{ prediction: Prediction; officialGrade?: Grade | null }> = ({ prediction, officialGrade }) => {
-    const reasons = prediction.explanation.filter(e => e.direction !== 'neutral').slice(0, 4);
+const PLAIN: Record<string, string> = { energy_kcal: 'calories', carbohydrates: 'carbs', sugars: 'sugar', fruits_veg_legumes: 'fruit & veg' };
+
+const PredictionCard: React.FC<{ prediction: Prediction }> = ({ prediction }) => {
+    const reasons = prediction.explanation.filter(e => e.direction !== 'neutral' && e.value !== null).slice(0, 4);
     return (
         <Card className="p-6">
-            <div className="flex items-start justify-between gap-4 mb-4">
+            <div className="flex items-center gap-4 mb-4">
+                <GradeBadge grade={prediction.grade} className="h-14 w-14 text-3xl flex-shrink-0" />
                 <div>
-                    <h3 className="text-xl font-bold">Model Prediction</h3>
-                    <p className="text-sm text-muted-foreground">Nutri-Score estimated from the nutrition facts by a locally trained model. Not the official score.</p>
-                </div>
-                <div className="flex gap-4 text-center flex-shrink-0">
-                    <div><GradeBadge grade={prediction.grade} /><p className="text-xs text-muted-foreground mt-1">Model</p></div>
-                    <div>
-                        {officialGrade ? <GradeBadge grade={officialGrade} /> : <span className="inline-grid place-items-center h-10 w-10 rounded-lg bg-muted text-muted-foreground font-bold">–</span>}
-                        <p className="text-xs text-muted-foreground mt-1">Official</p>
-                    </div>
+                    <h3 className="text-xl font-bold">Health grade {prediction.grade}</h3>
+                    <p className="text-sm text-muted-foreground">From A (best) to E, based on the nutrition facts per 100 g.</p>
                 </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                    <h4 className="text-sm font-semibold mb-2">Probabilities</h4>
-                    <div className="space-y-1">
-                        {(Object.entries(prediction.probabilities) as [Grade, number][]).map(([g, p]) => (
-                            <div key={g} className="flex items-center gap-2 text-sm">
-                                <span className="w-4 font-semibold">{g}</span>
-                                <div className="flex-1 bg-muted rounded-full h-2.5">
-                                    <div className="h-2.5 rounded-full" style={{ width: `${p * 100}%`, backgroundColor: GRADE_COLORS[g] }}></div>
-                                </div>
-                                <span className="w-10 text-right font-mono text-xs text-muted-foreground">{Math.round(p * 100)}%</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-                <div>
-                    <h4 className="text-sm font-semibold mb-2">Why</h4>
-                    {reasons.length ? (
-                        <ul className="space-y-1 text-sm">
-                            {reasons.map(e => (
-                                <li key={e.feature} className="flex items-center gap-2">
-                                    <span className={e.direction === 'worse' ? 'text-amber-500' : 'text-green-500'}>{e.direction === 'worse' ? '▼' : '▲'}</span>
-                                    <span>{e.label} {e.value === null ? 'not declared' : `${e.value} ${e.unit}`}</span>
-                                    <span className="text-muted-foreground">(typical {e.typical} {e.unit})</span>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : <p className="text-sm text-muted-foreground">No single nutrient stands out from a typical snack.</p>}
-                </div>
-            </div>
-            <p className="text-xs text-muted-foreground mt-4">Model {prediction.model_version}. ▲ moves the grade towards A, ▼ towards E, compared with a typical snack.</p>
+            <h4 className="text-sm font-semibold mb-2">What stands out</h4>
+            {reasons.length ? (
+                <ul className="space-y-1 text-sm">
+                    {reasons.map(e => (
+                        <li key={e.feature} className="flex items-center gap-2">
+                            <span className={e.direction === 'worse' ? 'text-amber-500' : 'text-green-500'}>{e.direction === 'worse' ? '▼' : '▲'}</span>
+                            <span>{e.value! > e.typical ? 'High' : 'Low'} {PLAIN[e.feature] ?? e.label.toLowerCase()}</span>
+                            <span className="text-muted-foreground">{e.unit === 'g' ? fmt(e.value) : Math.round(e.value!)} {e.unit}</span>
+                        </li>
+                    ))}
+                </ul>
+            ) : <p className="text-sm text-muted-foreground">Nothing stands out: a fairly typical snack.</p>}
+            {reasons.length > 0 && <p className="text-xs text-muted-foreground mt-4">▲ helps the grade, ▼ lowers it.</p>}
         </Card>
     );
 };
@@ -539,7 +518,7 @@ export const SnackDetailPage = () => {
             return;
         }
         if (!/^\d+$/.test(snackId)) {
-            setError('This snack is not in the local catalogue. Open it again from the page where you found it.');
+            setError("We couldn't open this snack. Go back and try opening it again.");
             setLoading(false);
             return;
         }
@@ -622,7 +601,7 @@ export const SnackDetailPage = () => {
                     </Card>
                 )}
 
-                {details.prediction && <PredictionCard prediction={details.prediction} officialGrade={details.officialGrade} />}
+                {details.prediction && <PredictionCard prediction={details.prediction} />}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                      <Card className="p-6">
@@ -631,7 +610,7 @@ export const SnackDetailPage = () => {
                             <ul className="list-disc list-inside space-y-1 text-muted-foreground">
                                 {details.ingredients.map((ing, i) => <li key={i}>{ing}</li>)}
                             </ul>
-                        ) : <p className="text-muted-foreground">No ingredient list in the dataset.</p>}
+                        ) : <p className="text-muted-foreground">No ingredient list available for this snack.</p>}
                     </Card>
                     {details.instructions.length > 0 ? (
                         <Card className="p-6">
@@ -642,7 +621,7 @@ export const SnackDetailPage = () => {
                         </Card>
                     ) : (
                         <Card className="p-6">
-                            <h3 className="text-xl font-bold mb-3">Your Constraints</h3>
+                            <h3 className="text-xl font-bold mb-3">Diet & Allergens</h3>
                             {details.diet ? (
                                 <ul className="space-y-1 text-sm">
                                     {([['vegan', 'Vegan'], ['vegetarian', 'Vegetarian'], ['gluten_free', 'Gluten-free']] as const).map(([k, label]) => (
@@ -651,31 +630,31 @@ export const SnackDetailPage = () => {
                                             <span>{label}{details.diet![k] ? '' : ': not labelled'}</span>
                                         </li>
                                     ))}
-                                    <li className="pt-2">Declared allergens: <span className="text-muted-foreground">{details.allergensDeclared?.length ? details.allergensDeclared.join(', ') : 'none declared'}</span></li>
+                                    <li className="pt-2">Allergens on the label: <span className="text-muted-foreground">{details.allergensDeclared?.length ? details.allergensDeclared.join(', ') : 'none listed'}</span></li>
                                 </ul>
                             ) : <p className="text-sm text-muted-foreground">No diet labels for this snack.</p>}
-                            <p className="text-xs text-muted-foreground mt-3">Rule-based, from manufacturer-declared labels and allergen tags, not the model. Always check the pack.</p>
+                            <p className="text-xs text-muted-foreground mt-3">Always check the pack for allergens.</p>
                         </Card>
                     )}
                      <Card className="p-6">
                         <h3 className="text-xl font-bold mb-3">Nutrition Facts</h3>
                         {n ? (<>
-                            <p className="text-muted-foreground mb-4">Calories: <span className="font-bold text-foreground">{Math.round(n.calories)}</span> kcal per 100 g{details.servingG ? ` · serving ${details.servingG} g` : ''}</p>
+                            <p className="text-muted-foreground mb-4">Calories: <span className="font-bold text-foreground">{Math.round(n.calories)}</span> kcal per 100 g{details.servingG ? ` · serving ${fmt(details.servingG)} g` : ''}</p>
                             <ResponsiveContainer width="100%" height={150}>
                                 <PieChart>
                                     <Pie data={nutritionData} cx="50%" cy="50%" outerRadius={60} dataKey="value" label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}>
                                         {nutritionData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
                                     </Pie>
-                                    <Tooltip formatter={(value, name) => [`${value}g`, name]} />
+                                    <Tooltip formatter={(value, name) => [`${fmt(Number(value))} g`, name]} />
                                 </PieChart>
                             </ResponsiveContainer>
                             <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm mt-2">
-                                <span className="text-muted-foreground">Sugars</span><span className="text-right">{n.sugar} g</span>
-                                <span className="text-muted-foreground">Saturated fat</span><span className="text-right">{n.saturatedFat ?? '–'} g</span>
-                                <span className="text-muted-foreground">Fibre</span><span className="text-right">{n.fiber ?? '–'} g</span>
-                                <span className="text-muted-foreground">Salt</span><span className="text-right">{n.salt ?? '–'} g</span>
+                                <span className="text-muted-foreground">Sugars</span><span className="text-right">{fmt(n.sugar)} g</span>
+                                <span className="text-muted-foreground">Saturated fat</span><span className="text-right">{fmt(n.saturatedFat)} g</span>
+                                <span className="text-muted-foreground">Fibre</span><span className="text-right">{fmt(n.fiber)} g</span>
+                                <span className="text-muted-foreground">Salt</span><span className="text-right">{fmt(n.salt)} g</span>
                             </div>
-                            {details.source && <p className="text-xs text-muted-foreground mt-3">Source: {details.source}</p>}
+                            {details.source && <p className="text-xs text-muted-foreground mt-3">Data: {details.source}</p>}
                         </>) : <p className="text-muted-foreground">No nutrition data stored for this snack.</p>}
                     </Card>
                     <Card className="p-6">
@@ -696,8 +675,8 @@ export const SnackDetailPage = () => {
                             <ul className="list-disc list-inside space-y-1 text-muted-foreground">
                                 {relatedNames.map((item, i) => <li key={i}>{item}</li>)}
                             </ul>
-                        ) : <p className="text-muted-foreground">None found in the same category for your profile.</p>}
-                        {related?.length ? <p className="text-xs text-muted-foreground mt-3">{details.classification === 'Healthy' ? 'Closest nutrient profile in the same category, graded at least as well.' : 'Same category, better model score.'}</p> : null}
+                        ) : <p className="text-muted-foreground">No similar snacks that fit your profile right now.</p>}
+                        {related?.length ? <p className="text-xs text-muted-foreground mt-3">{details.classification === 'Healthy' ? 'Similar snacks with the same or a better health grade.' : 'Similar snacks with a better health grade.'}</p> : null}
                     </Card>
                 </div>
                 
@@ -877,7 +856,6 @@ const CameraView: React.FC<{ onCapture: (dataUrl: string) => void; onClose: () =
                 stream = await navigator.mediaDevices.getUserMedia(constraints);
                  if (videoRef.current) videoRef.current.srcObject = stream;
             } catch (err) {
-                console.warn("Rear camera not found, trying default camera");
                 try {
                     const fallbackConstraints = { video: true };
                     stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
@@ -1025,11 +1003,11 @@ export const ImageClassifierPage = () => {
                  <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Upload Image</Button>
                  <Button variant="secondary" onClick={() => setShowCamera(true)}>Use Your Camera</Button>
             </div>
-            <p className="text-sm text-muted-foreground mt-2">Photograph the barcode. It is read on this computer and looked up in the local product catalogue.</p>
+            <p className="text-sm text-muted-foreground mt-2">Take a clear photo of the barcode and we'll look up the snack.</p>
 
-            <form className="flex gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); if (/^\d{4,14}$/.test(barcode.trim())) navigate(`/snack/${barcode.trim()}`); else setError('A barcode is 4 to 14 digits.'); }}>
+            <form className="flex gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); if (/^\d{4,14}$/.test(barcode.trim())) navigate(`/snack/${barcode.trim()}`); else setError('A barcode is 4 to 14 digits. Check the number and try again.'); }}>
                 <input type="text" inputMode="numeric" value={barcode} onChange={e => setBarcode(e.target.value)} placeholder="Or type the barcode, e.g. 3017620422003" className="w-full p-2 border rounded-md bg-muted" />
-                <Button type="submit" variant="secondary">Look Up</Button>
+                <Button type="submit" variant="secondary" className="whitespace-nowrap">Look Up</Button>
             </form>
             
             {image && (
@@ -1045,7 +1023,7 @@ export const ImageClassifierPage = () => {
             
             {result && (
                 <div className="mt-6 animate-slide-in-up">
-                    <h2 className="text-2xl font-bold mb-4">Analysis Result</h2>
+                    <h2 className="text-2xl font-bold mb-4">We found it</h2>
                     <SnackCard snack={result} onClick={() => openSnack(result)}/>
                 </div>
             )}
@@ -1086,7 +1064,7 @@ export const PantryPage = () => {
             const r = await generatePantrySnacks(pantryItems, profile);
             setResults(r.snacks);
             setUnmatched(r.unmatched);
-            if (!r.snacks.length) setError('None of your pantry items matched a whole food in the USDA data (or all were excluded by your allergies).');
+            if (!r.snacks.length) setError("We couldn't make ideas from these items. Try everyday foods like almonds, banana or yogurt, and check your allergy settings.");
         } catch(e: any) {
             setError(e.message);
         } finally {
@@ -1147,7 +1125,7 @@ export const PantryPage = () => {
                              <SnackCard key={i} snack={snack} onClick={() => openSnack(snack)} />
                         ))}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-3">Pantry items are matched to USDA whole foods; a pair is an equal-weight mix. Grades come from a model trained on packaged snacks, so treat them as a rough guide.{unmatched.length ? ` Not found: ${unmatched.join(', ')}.` : ''}</p>
+                    <p className="text-xs text-muted-foreground mt-3">Pairs are equal parts of each item. Grades for homemade mixes are a rough guide.{unmatched.length ? ` We didn't recognise: ${unmatched.join(', ')}.` : ''}</p>
                 </div>
             )}
         </div>
@@ -1262,8 +1240,7 @@ export const JournalPage = () => {
                 setIsListening(false);
             };
             recognition.onerror = (event: any) => {
-                console.error("Speech recognition error", event.error);
-                setError("Speech recognition failed. Please try again or type your entry.");
+                setError("We couldn't hear that. Please try again or type your entry.");
                 setIsListening(false);
             };
         }
@@ -1322,14 +1299,8 @@ export const JournalPage = () => {
                 <div className="mt-6 animate-slide-in-up">
                     <h2 className="text-2xl font-bold mb-4">Today's Reflection</h2>
                     <Card className="p-6">
-                        <p className="text-muted-foreground mb-4">We detected your mood as <span className="font-bold text-primary">{analysisResult.detectedMood}</span>. For a little boost, here's a snack suggestion:</p>
+                        <p className="text-muted-foreground mb-4">It sounds like you're feeling <span className="font-bold text-primary">{analysisResult.detectedMood.toLowerCase()}</span>. Here's a snack that might suit you:</p>
                         <SnackCard snack={analysisResult.suggestion} onClick={() => openSnack(analysisResult.suggestion)}/>
-                        {analysisResult.moodProbabilities && (
-                            <p className="text-xs text-muted-foreground mt-4">
-                                Mood model confidence: {Object.entries(analysisResult.moodProbabilities).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([m, p]) => `${m} ${Math.round((p ?? 0) * 100)}%`).join(' · ')}.
-                                {' '}The model was trained on Reddit comments (GoEmotions) and cannot detect Tired.
-                            </p>
-                        )}
                     </Card>
                 </div>
             )}
@@ -1342,7 +1313,7 @@ export const JournalPage = () => {
                             <Card key={je.id} className="p-4">
                                 <p className="text-sm text-muted-foreground font-semibold">{new Date(je.timestamp).toLocaleDateString()}</p>
                                 <p className="truncate italic">"{je.text}"</p>
-                                <p className="text-sm mt-2">Detected Mood: <span className="font-semibold text-primary">{je.detectedMood}</span></p>
+                                <p className="text-sm mt-2">Mood: <span className="font-semibold text-primary">{je.detectedMood}</span></p>
                             </Card>
                         ))}
                     </div>
@@ -1358,7 +1329,6 @@ const AppearanceSettings = () => {
 
     return (
         <Card className="p-6">
-            <h3 className="text-xl font-bold mb-3">Appearance</h3>
             <div className="flex items-center justify-between">
                 <p className="text-muted-foreground">Switch between light and dark mode.</p>
                 <div className="flex items-center gap-2 bg-secondary rounded-full p-1">
@@ -1400,19 +1370,18 @@ export const SettingsPage = () => {
 const LABEL_FIELDS: [keyof NutrientInput, string, boolean][] = [
     ['energy_kcal', 'Energy (kcal)', true], ['fat', 'Fat (g)', true], ['saturated_fat', 'Saturated fat (g)', true],
     ['carbohydrates', 'Carbohydrates (g)', true], ['sugars', 'Sugars (g)', true], ['proteins', 'Protein (g)', true],
-    ['salt', 'Salt (g)', true], ['fiber', 'Fibre (g, optional)', false], ['fruits_veg_legumes', 'Fruit/veg/legumes (%, optional)', false],
+    ['salt', 'Salt (g)', true], ['fiber', 'Fibre (g, optional)', false], ['fruits_veg_legumes', 'Fruit & veg (%, optional)', false],
 ];
 
 const COMPARE_ROWS: [string, (s: GeneratedSnack) => React.ReactNode][] = [
-    ['Model grade', s => s.prediction ? <GradeBadge grade={s.prediction.grade} className="h-8 w-8 text-base" /> : '–'],
-    ['Official grade', s => s.officialGrade ? <GradeBadge grade={s.officialGrade} className="h-8 w-8 text-base" /> : '–'],
-    ['Model score', s => s.prediction ? `${s.prediction.score}/100` : '–'],
+    ['Health grade', s => s.prediction ? <GradeBadge grade={s.prediction.grade} className="h-8 w-8 text-base" /> : '–'],
+    ['Health score', s => s.prediction ? `${s.prediction.score}/100` : '–'],
     ['Energy', s => `${Math.round(s.nutrition?.calories ?? 0)} kcal`],
-    ['Sugars', s => `${s.nutrition?.sugar ?? '–'} g`],
-    ['Saturated fat', s => `${s.nutrition?.saturatedFat ?? '–'} g`],
-    ['Salt', s => `${s.nutrition?.salt ?? '–'} g`],
-    ['Fibre', s => `${s.nutrition?.fiber ?? '–'} g`],
-    ['Protein', s => `${s.nutrition?.protein ?? '–'} g`],
+    ['Sugars', s => `${fmt(s.nutrition?.sugar)} g`],
+    ['Saturated fat', s => `${fmt(s.nutrition?.saturatedFat)} g`],
+    ['Salt', s => `${fmt(s.nutrition?.salt)} g`],
+    ['Fibre', s => `${fmt(s.nutrition?.fiber)} g`],
+    ['Protein', s => `${fmt(s.nutrition?.protein)} g`],
 ];
 
 export const ComparePage = () => {
@@ -1478,7 +1447,7 @@ export const ComparePage = () => {
                         ))}
                     </div>
                     <Button type="submit" disabled={loading === 'predict'} className="w-full !py-3">
-                        {loading === 'predict' ? <Spinner className="h-5 w-5"/> : 'Predict Grade'}
+                        {loading === 'predict' ? <Spinner className="h-5 w-5"/> : 'Check Grade'}
                     </Button>
                 </form>
             </Card>
@@ -1494,12 +1463,12 @@ export const ComparePage = () => {
             <Card className="p-6 mt-6">
                 <h3 className="text-xl font-bold mb-3">Compare Snacks</h3>
                 <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (query.trim().length >= 2) run('search', async () => setHits(await searchSnacks(query.trim()))); }}>
-                    <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search the catalogue, e.g. oreo, almonds, crisps" className={inputClasses} />
+                    <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search snacks, e.g. oreo, almonds, crisps" className={inputClasses} />
                     <Button type="submit" variant="secondary" disabled={loading === 'search'}>{loading === 'search' ? <Spinner className="h-5 w-5"/> : 'Search'}</Button>
                 </form>
                 {hits && (
                     <div className="mt-4 space-y-2">
-                        {hits.length === 0 && <p className="text-muted-foreground">No products found.</p>}
+                        {hits.length === 0 && <p className="text-muted-foreground">No snacks found. Try another name.</p>}
                         {hits.map(h => (
                             <div key={h.code} className="flex items-center gap-3">
                                 {h.prediction ? <GradeBadge grade={h.prediction.grade} className="h-6 w-6 text-xs flex-shrink-0" /> : null}
@@ -1538,7 +1507,7 @@ export const ComparePage = () => {
                                 <th></th>
                                 {comparison.items.map((s, i) => (
                                     <th key={i} className={`p-2 text-left align-bottom ${i === comparison.bestIndex ? 'text-primary dark:text-primary-dark' : ''}`}>
-                                        {i === comparison.bestIndex && <span className="block text-xs font-semibold uppercase">Best by model score</span>}
+                                        {i === comparison.bestIndex && <span className="block text-xs font-semibold uppercase">Healthiest pick</span>}
                                         {s.name}
                                     </th>
                                 ))}
@@ -1553,7 +1522,7 @@ export const ComparePage = () => {
                             ))}
                         </tbody>
                     </table>
-                    <p className="text-xs text-muted-foreground mt-3">Nutrition per 100 g. Grades are model predictions; the official grade is shown where the product has one.</p>
+                    <p className="text-xs text-muted-foreground mt-3">Nutrition per 100 g.</p>
                 </Card>
             )}
         </div>
