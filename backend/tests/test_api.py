@@ -92,6 +92,16 @@ def test_suggestions_prefer_english_names(client, cat):
     assert names and all(cat.df.loc[i["code"], "english"] for i in r.json()["items"]), names
 
 
+def test_cravings_match_the_label(client, cat):
+    def items(craving):
+        r = client.post("/api/recommend", json={"profile": {"dietaryPreferences": [], "allergies": [], "goals": []},
+                                                "craving": craving, "limit": 5, "seed": 1})
+        return [cat.df.loc[i["code"]] for i in r.json()["items"]]
+    assert all(p["sugars"] >= 10 for p in items("something sweet"))  # was pretzels and BBQ snacks
+    assert all(p["salt"] >= 0.75 for p in items("salty"))
+    assert all(any(w in p["name"].lower() for w in ("choc", "cocoa", "cacao")) for p in items("chocolate"))
+
+
 def test_product_detail(client, cat):
     code = cat.df[cat.df["nutriscore_grade"].notna()].index[0]
     r = client.get(f"/api/snacks/{code}", params={"allergy": ["milk"], "diet": ["Vegan"]})
