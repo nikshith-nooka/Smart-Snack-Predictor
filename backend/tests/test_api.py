@@ -282,3 +282,13 @@ def test_high_and_low_follow_fsa_levels(client):
 def test_mood_keywords(client, text, mood):
     r = client.post("/api/mood", json={"text": text}).json()
     assert r["mood"] == mood if mood else r["mood"] != "Tired"
+
+
+def test_suggestions_are_english_snacks(client, cat):
+    from app.catalogue import NOT_SNACK_NAMES, FOREIGN_NAME_WORDS
+    names = set()
+    for seed in range(6):
+        for craving in ("", "something sweet", "something salty", "crunchy"):
+            names |= set(cat.recommend(diets=[], allergies=[], goals=[], craving=craving, seed=seed)["name"])
+    bad = [n for n in names if NOT_SNACK_NAMES.search(n) or FOREIGN_NAME_WORDS.search(n.lower()) or not n.isascii()]
+    assert not bad, bad
