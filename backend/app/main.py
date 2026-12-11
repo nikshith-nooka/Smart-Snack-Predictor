@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from app.catalogue import NUTRIENTS, Catalogue, allergy_conflicts
+from app.catalogue import NUTRIENTS, Catalogue, allergy_conflicts, ingredients_incomplete
 from app.models import MoodModel, NutriScoreModel, reason_text
 from app.schemas import CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
 
@@ -62,7 +62,10 @@ def detail(row: pd.Series, profile: Profile) -> dict:
     return {
         **card(row),
         "ingredients": row["ingredients"],
-        "diet": {"vegan": bool(row["vegan"]), "vegetarian": bool(row["vegetarian"]), "gluten_free": bool(row["gluten_free"])},
+        "ingredients_incomplete": ingredients_incomplete(row, allergies),
+        # Ticks only for what the pack's label says (not OFF's guess from the ingredients).
+        "diet": {"vegan": bool(row["vegan_label"]), "vegetarian": bool(row["vegetarian_label"]),
+                 "gluten_free": bool(row["gluten_free"])},
         "allergens_declared": [t.split(":", 1)[-1] for t in row["allergens"].split(",") if t],
         "allergy_conflicts": allergy_conflicts(row, allergies),
         "alternatives": [summary(r) for _, r in cat.alternatives(row, diets, allergies).iterrows()],
