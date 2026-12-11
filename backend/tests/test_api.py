@@ -86,13 +86,19 @@ def test_search(client):
     assert client.get("/api/snacks", params={"q": "chocolate", "limit": 500}).status_code == 422
 
 
+def test_suggestions_prefer_english_names(client, cat):
+    r = client.post("/api/recommend", json={"profile": {"dietaryPreferences": [], "allergies": [], "goals": []}, "limit": 5, "seed": 1})
+    names = [i["name"] for i in r.json()["items"]]
+    assert names and all(cat.df.loc[i["code"], "english"] for i in r.json()["items"]), names
+
+
 def test_product_detail(client, cat):
     code = cat.df[cat.df["nutriscore_grade"].notna()].index[0]
     r = client.get(f"/api/snacks/{code}", params={"allergy": ["milk"], "diet": ["Vegan"]})
     assert r.status_code == 200
     d = r.json()
     assert d["code"] == code and d["official_grade"] in list("ABCDE")
-    assert d["prediction"]["grade"] in "ABCDE" and d["reason"].startswith("Model predicts")
+    assert d["prediction"]["grade"] in "ABCDE" and d["reason"] and "model" not in d["reason"].lower() and "typical" not in d["reason"]
     for alt in d["alternatives"]:
         assert alt["health_score"] > d["health_score"]
     assert client.get("/api/snacks/00000000000000").status_code == 404
