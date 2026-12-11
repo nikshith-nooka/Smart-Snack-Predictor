@@ -16,8 +16,13 @@ NUTRIENT_LABELS = {
 }
 
 
+# Plain words for the card line ("low in sugar"), keyed by feature.
+PLAIN = {"energy_kcal": "calories", "fat": "fat", "saturated_fat": "saturated fat", "carbohydrates": "carbs",
+         "sugars": "sugar", "fiber": "fibre", "proteins": "protein", "salt": "salt", "fruits_veg_legumes": "fruit & veg"}
+
+
 def reason_text(pred: dict) -> str:
-    """One line for a snack card, built only from the model's own explanation."""
+    """One line for a snack card, e.g. "Low in sugar, high in fibre", from the model's own explanation."""
     parts = []
     # Lead with the factors pointing the same way as the grade (towards E for D/E, towards A for A/B).
     lead = "worse" if pred["grade"] in "DE" else "better" if pred["grade"] in "AB" else None
@@ -25,10 +30,8 @@ def reason_text(pred: dict) -> str:
         if e["direction"] == "neutral" or e["value"] is None or len(parts) == 2:
             continue
         level = "high" if e["value"] > e["typical"] else "low"
-        parts.append(f"{level} {e['label'].lower()} ({e['value']:g} {e['unit']}, typical {e['typical']:g})")
-    top = max(pred["probabilities"].values())
-    text = f"Model predicts Nutri-Score {pred['grade']} ({top:.0%})"
-    return text + (": " + ", ".join(parts) if parts else "")
+        parts.append(f"{level} in {PLAIN[e['feature']]}")
+    return ", ".join(parts).capitalize() if parts else "A fairly typical snack"
 
 
 class NutriScoreModel:
