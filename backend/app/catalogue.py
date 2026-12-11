@@ -74,6 +74,18 @@ NOT_SNACK_CATEGORIES = ("dietary-supplements|sweeteners|food-additives|canned|fr
 PROCESSED_CATEGORIES = {"Sweets", "Beverages", "Baked Products", "Breakfast Cereals", "Snacks"}
 # Sold in an English-speaking market. Suggestions prefer these; search still covers every product.
 ENGLISH_MARKETS = r"en:(?:united-states|united-kingdom|ireland|australia|new-zealand|canada|india|south-africa|singapore)\b"
+# Common French/Spanish/Italian/German/Dutch words in product names. A name containing one is not treated
+# as English even in an English-speaking market ("Confiture de fraises", "Galletas Maria").
+FOREIGN_NAME_WORDS = re.compile(
+    r"\b(?:de|du|des|au|aux|la|le|les|et|avec|sans|chocolat|lait|beurre|sucre|sel|noix|noisettes?|amandes?|fraises?"
+    r"|framboises?|pommes?|citron|miel|confiture|saveur|gras|pur|pains?|barres?|gaufres|tarte|avoine|cajou|noir|blanc"
+    r"|fromage|canard|foie|petits|galettes|con|sin|galletas|leche|sabor|fresa|almendras|di|alla|del|cioccolato"
+    r"|fondente|gusto|classico|nocciole|mit|und|schokolade|oliven|kekse|vollmilch|zartbitter|nuss|salz|gesalzen"
+    r"|met|en|smaak|koekjes|chocolade|zout|noten|pinda)\b|smaak|schoko|koek")
+# Name words too vague to make two products "the same kind of snack".
+GENERIC_NAME_WORDS = {"with", "and", "the", "flavor", "flavored", "flavour", "flavoured", "organic", "natural", "original",
+                      "classic", "mini", "minis", "snack", "snacks", "pack", "style", "free", "light", "family", "size",
+                      "made", "real", "premium", "fine", "extra", "little", "value", "brand", "from", "pure", "gluten"}
 WORKOUT = re.compile(r"workout|gym|exercise|run|training|sport|lift|cardio|swim|cycling|hike|yoga")
 FOCUS = re.compile(r"study|work|exam|focus|office|meeting|coding|reading")
 
@@ -86,11 +98,25 @@ def allergen_tags(allergies: list[str]) -> tuple[set[str], list[str]]:
     tags, words = set(), []
     for a in allergies:
         word = a.strip().lower().rstrip("s")
-        hit = {t for k, ts in ALLERGEN_TAGS.items() if k in word for t in ts}
+        # Keys match at a word start: "peanut" must not pull in "nut" (tree nuts), nor "hazelnut" peanuts.
+        hit = {t for k, ts in ALLERGEN_TAGS.items() if re.search(rf"\b{k}", word) for t in ts}
         tags |= hit
         words.append(word)
         words += [w for t in hit for w in ALLERGEN_WORDS.get(t, [])]
     return tags, list(dict.fromkeys(w for w in words if len(w) >= 3))
+
+
+def ingredients_incomplete(row: pd.Series | dict, allergies: list[str]) -> bool:
+    """True when a non-empty ingredient list looks cut short: fewer than 3 items, or one of the
+    allergy words shows up in the name or categories but not in the ingredients (Nutella: "sugar, palm oil")."""
+    text = row["ingredients"].lower()
+    if not text.strip():
+        return False
+    if len([p for p in re.split(r"[,;]", text) if p.strip()]) < 3:
+        return True
+    _, words = allergen_tags(allergies)
+    outside = row["name"].lower() + " " + row["categories"]
+    return any(w in outside and w not in text for w in words)
 
 
 def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
@@ -113,15 +139,20 @@ class Catalogue:
         df["search"] = (df["name"] + " " + df["brand"]).str.lower()
         df["tags"] = (df["name"] + " " + df["categories"] + " " + df["subgroup"]).str.lower()
         df["allergy_text"] = df["tags"] + " " + df["ingredients"].str.lower()
-        # ponytail: no name-language field in Open Food Facts; market + plain-ASCII name is a heuristic.
+        # ponytail: the OFF export has no name-language field (no lang / product_name_en column), so
+        # English = sold in an English-speaking market, plain-ASCII name, no common foreign food word.
         df["english"] = df.get("countries", pd.Series("", index=df.index)).str.contains(ENGLISH_MARKETS) \
-            & df["name"].map(str.isascii)
+            & df["name"].map(str.isascii) & ~df["name"].str.lower().str.contains(FOREIGN_NAME_WORDS)
         self.df = df.set_index("code", drop=False)  # every barcode, for lookup and search
         # Suggestions come from one row per product, in the snack groups only: the bare en:snacks tag also
         # covers flour, tofu and tinned vegetables. Supplements and near-zero-energy items are dropped too.
         snack = (df["group"].isin(SUGGESTION_GROUPS) | df["subgroup"].isin(SUGGESTION_SUBGROUPS)) & (df["energy_kcal"] >= 40) \
             & ~df["categories"].str.contains(NOT_SNACK_CATEGORIES)
         self.distinct = self.df[~self.df["duplicate"] & snack.to_numpy()]
+        self.distinct = self.distinct.assign(lname=self.distinct["name"].str.lower())
+        # Category tags on more than 3 % of suggestible products (en:snacks, en:sweet-snacks, ...) say little.
+        tags = self.distinct["categories"].str.split(",").explode().value_counts()
+        self.common_tags = set(tags[tags > 0.03 * len(self.distinct)].index)
         self.foods = pd.read_parquet(processed / "whole_foods.parquet")
         self.foods["lname"] = self.foods["name"].str.lower()
 
@@ -182,8 +213,6 @@ class Catalogue:
                   seed: int = 0) -> pd.DataFrame:
         df = self.distinct[self.constraint_mask(self.distinct, diets, allergies)]
         df = df[df["name"].str.len() >= 4]  # a product called just "Bar" is no use as a suggestion
-        en = df[df["english"]]  # English-named products first, unless the filters leave too few
-        df = en if len(en) >= limit * 8 else df
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
         free_words = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
@@ -213,41 +242,58 @@ class Catalogue:
         pref = pref / max(pref.max(), 1e-9) if pref.max() > 0 else pref
         rank = 0.7 * df["health_score"] / 100 + 0.3 * pref
 
-        pool = df.assign(rank=rank).sort_values("rank", ascending=False)
-        pool = pool.drop_duplicates(subset="name").head(max(limit * 8, 40))
-        if len(pool) <= limit:
-            return pool
+        pool = df.assign(rank=rank).sort_values("rank", ascending=False).drop_duplicates(subset="name")
+        # English names whenever there are any: only English if enough, else every English one topped up.
+        en = pool[pool["english"]].head(max(limit * 8, 40))
+        if len(en) < limit:
+            return pd.concat([en, pool[~pool["english"]].head(limit - len(en))])
+        pool = en
         # Variety between requests: sample from the top of the ranking, weighted by rank.
         w = pool["rank"].to_numpy() ** 4
         idx = np.random.default_rng(seed).choice(len(pool), size=limit, replace=False, p=w / w.sum())
         return pool.iloc[np.sort(idx)]
 
-    def similar(self, row: pd.Series, pool: pd.DataFrame, limit: int) -> pd.DataFrame:
-        """Products sharing one of the row's most specific category tags, else its sub-group."""
-        specific = [t for t in row["categories"].split(",")[-3:] if t]
-        if specific:
-            close = pool[pool["categories"].str.contains("|".join(map(re.escape, specific)))]
-            if len(close) >= limit:
-                return close
-        return pool[pool["subgroup"] == row["subgroup"]]
+    def similar(self, row: pd.Series, pool: pd.DataFrame) -> pd.DataFrame:
+        """Same sub-group, ranked by `match`: 10 per shared name word ("popcorn") plus 1 per shared specific
+        category tag ("en:hazelnut-spreads"). Without any shared word or tag, the whole sub-group (match 0).
+        Products with an unknown sub-group only get matches."""
+        known = row["subgroup"] not in ("", "unknown")
+        same = pool[pool["subgroup"] == row["subgroup"]] if known else pool
+        words = [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", row["name"].lower())) if w not in GENERIC_NAME_WORDS]
+        brand = set(re.findall(r"[a-z]+", row["brand"].lower()))
+        words = [w for w in words if w not in brand] or words  # "Long Grove ... Peanut Butter Melts": match on what it is
+        tags = [t for t in row["categories"].split(",") if t and t not in self.common_tags]
+        res = [rf"\b{re.escape(w)}" for w in words]
+        ters = [rf"(?:^|,){re.escape(t)}(?:,|$)" for t in tags]
+        hit = pd.Series(False, index=same.index)
+        if res:
+            hit |= same["lname"].str.contains("|".join(res))
+        if ters:
+            hit |= same["categories"].str.contains("|".join(ters))
+        close = same[hit]
+        if close.empty:
+            return same.assign(match=0) if known else same.iloc[:0].assign(match=0)
+        match = sum(close["lname"].str.contains(r) * 10 for r in res) + sum(close["categories"].str.contains(r) for r in ters)
+        return close.assign(match=match)
 
     def alternatives(self, row: pd.Series, diets, allergies, limit=3) -> pd.DataFrame:
         """Better-predicted similar products (rule over model output)."""
         d = self.distinct
-        same = self.similar(row, d[d["health_score"] > row["health_score"] + 10], limit)
-        same = same[self.constraint_mask(same, diets, allergies)]
-        return same.sort_values(["english", "health_score"], ascending=False).drop_duplicates(subset="name").head(limit)
+        same = self.similar(row, d[d["health_score"] > row["health_score"] + 10])
+        same = same[self.constraint_mask(same, diets, allergies) & (same["lname"] != row["name"].lower())]
+        return same.sort_values(["english", "match", "health_score"], ascending=False).drop_duplicates(subset="lname").head(limit)
 
     def variations(self, row: pd.Series, diets, allergies, limit=3) -> pd.DataFrame:
-        """Nearest products by nutrient profile in the same sub-group, at least as good."""
+        """Similar products (see similar) at least as good, nearest by nutrient profile."""
         d = self.distinct
-        same = self.similar(row, d[(d["code"] != row["code"]) & (d["health_score"] >= row["health_score"] - 5)], limit)
-        same = same[self.constraint_mask(same, diets, allergies) & (same["name"] != row["name"])]
+        same = self.similar(row, d[(d["code"] != row["code"]) & (d["health_score"] >= row["health_score"] - 5)])
+        same = same[self.constraint_mask(same, diets, allergies) & (same["lname"] != row["name"].lower())]
         if same.empty:
             return same
         scale = self.df[NUTRIENTS].std().replace(0, 1)
         d = ((same[NUTRIENTS].fillna(0) - row[NUTRIENTS].fillna(0).astype(float)) / scale).pow(2).sum(axis=1)
-        return same.assign(dist=d).sort_values(["english", "dist"], ascending=[False, True]).drop_duplicates(subset="name").head(limit)
+        return (same.assign(dist=d).sort_values(["english", "match", "dist"], ascending=[False, False, True])
+                .drop_duplicates(subset="lname").head(limit))
 
     # ---------- pantry ----------
     def match_food(self, item: str) -> pd.Series | None:
@@ -275,7 +321,8 @@ class Catalogue:
     def pantry(self, items: list[str], allergies: list[str], limit: int = 5) -> tuple[list[dict], list[str]]:
         matched, unmatched = [], []
         tags, words = allergen_tags(allergies)
-        blocked = [k for k, ts in ALLERGEN_TAGS.items() if set(ts) & tags] + words
+        # Only words wholly inside the allergy: "nut" (tree nuts or peanuts) is not blocked for a peanut allergy.
+        blocked = [k for k, ts in ALLERGEN_TAGS.items() if set(ts) <= tags] + words
         for it in dict.fromkeys(i.strip() for i in items if i.strip()):
             food = self.match_food(it)
             if food is None:
