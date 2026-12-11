@@ -104,6 +104,9 @@ def finalize_off(df: pd.DataFrame) -> pd.DataFrame:
         "vegan": has_tag(labels, "en:vegan") | has_tag(analysis, "en:vegan"),
         "vegetarian": has_tag(labels, "en:vegetarian", "en:vegan") | has_tag(analysis, "en:vegetarian", "en:vegan"),
         "gluten_free": has_tag(labels, "en:no-gluten", "en:gluten-free"),
+        # Printed on the pack (labels only), for the diet ticks; vegan/vegetarian above also use OFF's ingredient analysis.
+        "vegan_label": has_tag(labels, "en:vegan"),
+        "vegetarian_label": has_tag(labels, "en:vegetarian", "en:vegan"),
         "allergens": df["allergens"].fillna(""),
         "traces": df["traces_tags"].fillna(""),
         "ingredients": df["ingredients_text"].fillna("").str.slice(0, 1500),
