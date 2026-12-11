@@ -55,7 +55,7 @@ export const HIGH_PROTEIN_G = 10;
 export const weeklyChallenges = (p: Pick<UserProfile, 'goals'>): Challenge[] => {
     const list: Omit<Challenge, 'progress' | 'isCompleted'>[] = [
         { id: 'log-5-snacks', description: 'Log any 5 snacks this week', goal: 5, reward: 50, type: 'log' },
-        { id: 'log-3-healthy', description: 'Eat 3 healthy snacks (Nutri-Score A or B)', goal: 3, reward: 75, type: 'healthy' },
+        { id: 'log-3-healthy', description: 'Eat 3 healthy snacks (health grade A or B)', goal: 3, reward: 75, type: 'healthy' },
         p.goals.includes('Gain Muscle')
             ? { id: 'protein-3', description: `Log 3 high-protein snacks (${HIGH_PROTEIN_G} g+ protein per 100 g)`, goal: 3, reward: 100, type: 'protein_goal' }
             : { id: 'healthy-run-5', description: 'Log 5 healthy snacks in a row (a C, D or E grade resets it)', goal: 5, reward: 100, type: 'avoid_unhealthy' },
