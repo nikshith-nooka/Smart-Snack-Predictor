@@ -47,7 +47,7 @@ ALLERGEN_WORDS = {
 
 # Craving words -> regex over name + categories (rule, not model).
 CRAVINGS = {
-    "sweet": r"sweet|sugar|chocolate|candy|candies|confectioner|biscuit|cookie|cake|bar",
+    "sweet": r"sweet|sugar|chocolate|candy|candies|confectioner|biscuit|cookie|cake|\bbars?\b",
     "salty": r"salty|salted|crisp|chip|cracker|pretzel|popcorn|nut|appetizer",
     "savory": r"crisp|chip|cracker|pretzel|popcorn|nut|appetizer|cheese",
     "crunchy": r"crisp|chip|cracker|pretzel|popcorn|nut|rice-cake|granola",
@@ -58,6 +58,15 @@ CRAVINGS = {
     "creamy": r"cream|yogurt|yoghurt|pudding|custard",
 }
 SUGGESTION_GROUPS = {"Sugary snacks", "Salty snacks"}
+# A sweet craving only looks at sweet snacks, a salty one only at salty snacks (pretzels are filed as "biscuits").
+CRAVING_GROUPS = {"sweet": "Sugary snacks", "chocolate": "Sugary snacks", "chewy": "Sugary snacks",
+                  "salty": "Salty snacks", "savory": "Salty snacks"}
+# Category tags alone are unreliable (matzos are filed as sweet biscuits), so the taste must show in the label.
+CRAVING_NUTRIENTS = {
+    "sweet": lambda d: d["sugars"] >= 10,
+    "chocolate": lambda d: d["name"].str.contains(r"choc|cocoa|cacao", case=False, na=False),
+    "salty": lambda d: d["salt"] >= 0.75,
+}
 SUGGESTION_SUBGROUPS = {"Dried fruits"}
 # Open Food Facts files some of these under snack groups; they are ingredients or meals, not snacks.
 NOT_SNACK_CATEGORIES = ("dietary-supplements|sweeteners|food-additives|canned|frozen|flours|jams|soups|meals|yogurts"
@@ -172,6 +181,7 @@ class Catalogue:
                   activity: str = "", mood: str = "", time_of_day: str | None = None, limit: int = 5,
                   seed: int = 0) -> pd.DataFrame:
         df = self.distinct[self.constraint_mask(self.distinct, diets, allergies)]
+        df = df[df["name"].str.len() >= 4]  # a product called just "Bar" is no use as a suggestion
         en = df[df["english"]]  # English-named products first, unless the filters leave too few
         df = en if len(en) >= limit * 8 else df
         c = craving.lower()
@@ -179,6 +189,12 @@ class Catalogue:
         free_words = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
         if patterns or free_words:
             narrowed = df[df["tags"].str.contains("|".join(patterns + free_words))]
+            groups = {g for w, g in CRAVING_GROUPS.items() if w in c}
+            if len(groups) == 1:
+                narrowed = narrowed[narrowed["group"] == groups.pop()]
+            for w, keep in CRAVING_NUTRIENTS.items():
+                if w in c:
+                    narrowed = narrowed[keep(narrowed)]
             df = narrowed if len(narrowed) >= limit else df  # never return nothing because of a craving word
 
         # Preference in [0, 1] from rules; the model's health score carries most of the weight.
