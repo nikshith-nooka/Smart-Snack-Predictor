@@ -2,6 +2,7 @@
 
 Everything in here except the model call is a documented rule, and results say which is which.
 """
+import html
 import itertools
 import re
 from pathlib import Path
@@ -62,6 +63,8 @@ SUGGESTION_SUBGROUPS = {"Dried fruits"}
 NOT_SNACK_CATEGORIES = ("dietary-supplements|sweeteners|food-additives|canned|frozen|flours|jams|soups|meals|yogurts"
                         "|milks|tofu|baking|cooking|breakfast-cereals|flakes|porridge|pancake|ground-almonds|almond-powder")
 PROCESSED_CATEGORIES = {"Sweets", "Beverages", "Baked Products", "Breakfast Cereals", "Snacks"}
+# Sold in an English-speaking market. Suggestions prefer these; search still covers every product.
+ENGLISH_MARKETS = r"en:(?:united-states|united-kingdom|ireland|australia|new-zealand|canada|india|south-africa|singapore)\b"
 WORKOUT = re.compile(r"workout|gym|exercise|run|training|sport|lift|cardio|swim|cycling|hike|yoga")
 FOCUS = re.compile(r"study|work|exam|focus|office|meeting|coding|reading")
 
@@ -96,9 +99,14 @@ class Catalogue:
         df = pd.read_parquet(processed / "snacks.parquet")
         s = model.summarize(model.proba(model.frame(df[NUTRIENTS])))
         df["predicted_grade"], df["health_score"] = s["grade"], s["score"]
+        for col in ("name", "brand"):  # some names carry HTML entities ("Hollie&#039;s")
+            df[col] = df[col].map(html.unescape)
         df["search"] = (df["name"] + " " + df["brand"]).str.lower()
         df["tags"] = (df["name"] + " " + df["categories"] + " " + df["subgroup"]).str.lower()
         df["allergy_text"] = df["tags"] + " " + df["ingredients"].str.lower()
+        # ponytail: no name-language field in Open Food Facts; market + plain-ASCII name is a heuristic.
+        df["english"] = df.get("countries", pd.Series("", index=df.index)).str.contains(ENGLISH_MARKETS) \
+            & df["name"].map(str.isascii)
         self.df = df.set_index("code", drop=False)  # every barcode, for lookup and search
         # Suggestions come from one row per product, in the snack groups only: the bare en:snacks tag also
         # covers flour, tofu and tinned vegetables. Supplements and near-zero-energy items are dropped too.
@@ -164,6 +172,8 @@ class Catalogue:
                   activity: str = "", mood: str = "", time_of_day: str | None = None, limit: int = 5,
                   seed: int = 0) -> pd.DataFrame:
         df = self.distinct[self.constraint_mask(self.distinct, diets, allergies)]
+        en = df[df["english"]]  # English-named products first, unless the filters leave too few
+        df = en if len(en) >= limit * 8 else df
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
         free_words = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
@@ -210,7 +220,7 @@ class Catalogue:
         d = self.distinct
         same = self.similar(row, d[d["health_score"] > row["health_score"] + 10], limit)
         same = same[self.constraint_mask(same, diets, allergies)]
-        return same.sort_values("health_score", ascending=False).drop_duplicates(subset="name").head(limit)
+        return same.sort_values(["english", "health_score"], ascending=False).drop_duplicates(subset="name").head(limit)
 
     def variations(self, row: pd.Series, diets, allergies, limit=3) -> pd.DataFrame:
         """Nearest products by nutrient profile in the same sub-group, at least as good."""
@@ -221,7 +231,7 @@ class Catalogue:
             return same
         scale = self.df[NUTRIENTS].std().replace(0, 1)
         d = ((same[NUTRIENTS].fillna(0) - row[NUTRIENTS].fillna(0).astype(float)) / scale).pow(2).sum(axis=1)
-        return same.assign(dist=d).sort_values("dist").drop_duplicates(subset="name").head(limit)
+        return same.assign(dist=d).sort_values(["english", "dist"], ascending=[False, True]).drop_duplicates(subset="name").head(limit)
 
     # ---------- pantry ----------
     def match_food(self, item: str) -> pd.Series | None:
