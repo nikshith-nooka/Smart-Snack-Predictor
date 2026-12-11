@@ -479,13 +479,13 @@ const PredictionCard: React.FC<{ prediction: Prediction }> = ({ prediction }) =>
                     {reasons.map(e => (
                         <li key={e.feature} className="flex items-center gap-2">
                             <span className={e.direction === 'worse' ? 'text-amber-500' : 'text-green-500'}>{e.direction === 'worse' ? '▼' : '▲'}</span>
-                            <span>{e.value! > e.typical ? 'High' : 'Low'} {PLAIN[e.feature] ?? e.label.toLowerCase()}</span>
+                            <span>{e.level ? `${e.level[0].toUpperCase()}${e.level.slice(1)} ${PLAIN[e.feature] ?? e.label.toLowerCase()}` : e.label}</span>
                             <span className="text-muted-foreground">{e.unit === 'g' ? fmt(e.value) : Math.round(e.value!)} {e.unit}</span>
                         </li>
                     ))}
                 </ul>
             ) : <p className="text-sm text-muted-foreground">Nothing stands out: a fairly typical snack.</p>}
-            {reasons.length > 0 && <p className="text-xs text-muted-foreground mt-4">▲ helps the grade, ▼ lowers it.</p>}
+            {reasons.length > 0 && <p className="text-xs text-muted-foreground mt-4">▲ helps the grade, ▼ lowers it. High, medium and low use the UK traffic-light levels per 100 g.</p>}
         </Card>
     );
 };
@@ -606,11 +606,12 @@ export const SnackDetailPage = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                      <Card className="p-6">
                         <h3 className="text-xl font-bold mb-3">Ingredients</h3>
-                        {details.ingredients.length ? (
+                        {details.ingredients.length ? (<>
                             <ul className="list-disc list-inside space-y-1 text-muted-foreground">
                                 {details.ingredients.map((ing, i) => <li key={i}>{ing}</li>)}
                             </ul>
-                        ) : <p className="text-muted-foreground">No ingredient list available for this snack.</p>}
+                            {details.ingredientsIncomplete && <p className="text-sm text-amber-600 dark:text-amber-400 mt-3">This ingredient list may be incomplete.</p>}
+                        </>) : <p className="text-muted-foreground">No ingredient list available for this snack.</p>}
                     </Card>
                     {details.instructions.length > 0 ? (
                         <Card className="p-6">
@@ -630,7 +631,7 @@ export const SnackDetailPage = () => {
                                             <span>{label}{details.diet![k] ? '' : ': not labelled'}</span>
                                         </li>
                                     ))}
-                                    <li className="pt-2">Allergens on the label: <span className="text-muted-foreground">{details.allergensDeclared?.length ? details.allergensDeclared.join(', ') : 'none listed'}</span></li>
+                                    <li className="pt-2">Allergens on the label: <span className="text-muted-foreground">{details.allergensDeclared?.length ? details.allergensDeclared.join(', ') : 'Not provided for this product — check the pack'}</span></li>
                                 </ul>
                             ) : <p className="text-sm text-muted-foreground">No diet labels for this snack.</p>}
                             <p className="text-xs text-muted-foreground mt-3">Always check the pack for allergens.</p>
