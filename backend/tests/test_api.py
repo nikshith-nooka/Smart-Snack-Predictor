@@ -220,3 +220,65 @@ def test_spa_fallback_and_no_traversal(client):
     leak = client.get("/..%2f..%2fbackend%2fapp%2fmain.py").text
     assert "FastAPI" not in leak and "<!DOCTYPE html>" in leak
     assert client.get("/api/unknown").status_code == 404
+
+
+# ---------- data honesty, similar products, allergies, FSA levels, mood words ----------
+
+def test_missing_allergens_and_short_ingredients_are_flagged(client, cat):
+    d = client.get("/api/snacks/3017620422003").json()  # Nutella listed as just "sugar, palm oil"
+    assert d["ingredients_incomplete"] and d["allergens_declared"] == []
+    full = client.get("/api/snacks/0062020000248").json()  # full Nutella list
+    assert not full["ingredients_incomplete"]
+    # Diet ticks only from the label, not OFF's guess from the ingredients.
+    guessed = cat.df[cat.df["vegan"] & ~cat.df["vegan_label"]].index[0]
+    assert client.get(f"/api/snacks/{guessed}").json()["diet"]["vegan"] is False
+
+
+def test_foreign_names_are_not_english(cat):
+    names = set(cat.df.loc[cat.df["english"], "name"].str.lower())
+    for foreign in ("confiture de fraises", "galletas maria cookies", "pains au chocolat"):
+        assert foreign not in names
+    assert cat.df["english"].sum() > 100_000
+
+
+def test_variations_and_alternatives_are_the_same_kind_of_snack(client):
+    pop = client.get("/api/snacks/0023896166803").json()  # Popcorn (Pop Secret), unknown sub-group
+    assert pop["variations"] and all("popcorn" in v["name"].lower() for v in pop["variations"])
+    assert all("popcorn" in a["name"].lower() for a in pop["alternatives"])
+    nutella = client.get("/api/snacks/0062020000248").json()
+    assert nutella["alternatives"] and all(a["subgroup"] == "Sweets" for a in nutella["alternatives"])
+    assert all("spread" in a["name"].lower() or "butter" in a["name"].lower() for a in nutella["alternatives"])
+
+
+def test_peanut_allergy_is_not_a_tree_nut_allergy(client):
+    from app.catalogue import allergen_tags
+    assert allergen_tags(["peanuts"])[0] == {"en:peanuts"}
+    assert "en:peanuts" not in allergen_tags(["hazelnut"])[0]
+
+    def pantry(allergy):
+        r = client.post("/api/pantry", json={"items": ["almonds", "walnuts", "apple"], "profile": {"allergies": [allergy]}}).json()
+        return {i["item"] for x in r["items"] for i in x["ingredients"]}
+    assert {"almonds", "walnuts"} <= pantry("peanut")
+    assert not {"almonds", "walnuts"} & pantry("tree nuts")
+
+
+def test_high_and_low_follow_fsa_levels(client):
+    from app.models import nutrient_level
+    assert [nutrient_level("salt", v, 400) for v in (0.3, 0.5, 1.5, 1.6)] == ["low", "medium", "medium", "high"]
+    assert nutrient_level("sugars", 22.6, 400) == "high" and nutrient_level("fat", 3, 400) == "low"
+    assert nutrient_level("fiber", 6, 400) == "high" and nutrient_level("fiber", 5.9, 400) is None
+    assert nutrient_level("proteins", 20, 400) == "high" and nutrient_level("proteins", 19, 400) is None
+    r = client.post("/api/predict", json={"nutrients": {**LABEL, "salt": 0.5}}).json()
+    salt = next(e for e in r["prediction"]["explanation"] if e["feature"] == "salt")
+    assert salt["level"] == "medium" and "salt" not in r["reason"].lower()
+
+
+@pytest.mark.parametrize("text,mood", [
+    ("I'm stressed and tired", "Stressed"),
+    ("I’m so exhausted, no energy left", "Tired"),
+    ("Feeling calm and relaxed this evening", "Calm"),
+    ("I'm not tired at all, feeling great", None),
+])
+def test_mood_keywords(client, text, mood):
+    r = client.post("/api/mood", json={"text": text}).json()
+    assert r["mood"] == mood if mood else r["mood"] != "Tired"
