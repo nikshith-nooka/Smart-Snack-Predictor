@@ -1,6 +1,6 @@
 # Smart Snack Predictor
 
-Snack suggestions, nutrition grades and mood journaling that run entirely on your machine. There is no API key, no account and no LLM. The original Google AI Studio version sent every request to Gemini; each of those calls is now a trained model, a real dataset or a written rule. See [PROJECT_AUDIT.md](PROJECT_AUDIT.md) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Snack suggestions, nutrition grades and mood journaling that run entirely on your machine. No API key, no account, no cloud AI: every result comes from a trained model, a real nutrition dataset or a written rule.
 
 | Feature | What answers it now |
 |---|---|
