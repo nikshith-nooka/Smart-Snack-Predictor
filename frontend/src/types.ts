@@ -37,6 +37,8 @@ export interface Explanation {
   unit: string;
   value: number | null;
   typical: number;
+  /** FSA front-of-pack level per 100 g (fibre/protein: EU "high" claims only); null when no threshold applies. */
+  level?: "high" | "medium" | "low" | null;
   impact: number;
   direction: "worse" | "better" | "neutral";
 }
@@ -93,6 +95,7 @@ export interface SnackDetails extends GeneratedSnack {
   variationItems?: GeneratedSnack[];
   diet?: { vegan: boolean; vegetarian: boolean; gluten_free: boolean };
   allergensDeclared?: string[];
+  ingredientsIncomplete?: boolean;
   source?: string;
 }
 
