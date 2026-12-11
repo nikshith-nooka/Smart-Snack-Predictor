@@ -1,6 +1,7 @@
 """Load the trained models once and expose prediction + explanation."""
 import itertools
 import math
+import re
 from pathlib import Path
 
 import joblib
@@ -21,17 +22,36 @@ PLAIN = {"energy_kcal": "calories", "fat": "fat", "saturated_fat": "saturated fa
          "sugars": "sugar", "fiber": "fibre", "proteins": "protein", "salt": "salt", "fruits_veg_legumes": "fruit & veg"}
 
 
+# UK FSA front-of-pack thresholds per 100 g (food): (low if <=, high if >).
+FSA = {"sugars": (5, 22.5), "fat": (3, 17.5), "saturated_fat": (1.5, 5), "salt": (0.3, 1.5)}
+
+
+def nutrient_level(feature: str, value: float | None, kcal: float | None) -> str | None:
+    """'high' / 'medium' / 'low' per the FSA thresholds; fibre and protein only 'high', per the EU
+    "high fibre" (>= 6 g/100 g) and "high protein" (>= 20 % of energy) claims; None otherwise."""
+    if value is None:
+        return None
+    if feature in FSA:
+        low, high = FSA[feature]
+        return "low" if value <= low else "high" if value > high else "medium"
+    if feature == "fiber":
+        return "high" if value >= 6 else None
+    if feature == "proteins" and kcal:
+        return "high" if 4 * value >= 0.2 * kcal else None
+    return None
+
+
 def reason_text(pred: dict) -> str:
-    """One line for a snack card, e.g. "Low in sugar, high in fibre", from the model's own explanation."""
+    """One line for a snack card, e.g. "Low in sugar, high in fibre", from the model's own explanation.
+    High/low follow the FSA thresholds (nutrient_level); medium values are not mentioned."""
     parts = []
     # Lead with the factors pointing the same way as the grade (towards E for D/E, towards A for A/B).
     lead = "worse" if pred["grade"] in "DE" else "better" if pred["grade"] in "AB" else None
     for e in sorted(pred["explanation"], key=lambda e: (e["direction"] != lead, -abs(e["impact"]))):
-        if e["direction"] == "neutral" or e["value"] is None or len(parts) == 2:
+        if e["direction"] == "neutral" or e.get("level") not in {"high", "low"} or len(parts) == 2:
             continue
-        level = "high" if e["value"] > e["typical"] else "low"
-        parts.append(f"{level} in {PLAIN[e['feature']]}")
-    return ", ".join(parts).capitalize() if parts else "A fairly typical snack"
+        parts.append(f"{e['level']} in {PLAIN[e['feature']]}")
+    return ", ".join(parts).capitalize() if parts else "Nothing stands out as high or low"
 
 
 class NutriScoreModel:
@@ -86,6 +106,7 @@ class NutriScoreModel:
         and a typical one, even when the prediction is saturated at A or E.
         Positive impact = pushes the grade towards E."""
         x = X.iloc[0].to_numpy(dtype=float)
+        kcal = x[self.features.index("energy_kcal")] if "energy_kcal" in self.features else None
         rows = np.where(self.masks, x, self.ref)
         v = self.proba(pd.DataFrame(rows, columns=self.features)) @ self.ranks
         out = []
@@ -97,6 +118,7 @@ class NutriScoreModel:
             out.append({
                 "feature": f, "label": name, "unit": unit,
                 "value": None if np.isnan(x[j]) else round(float(x[j]), 2),
+                "level": nutrient_level(f, None if np.isnan(x[j]) else float(x[j]), kcal),
                 "typical": round(float(self.ref[j]), 1),
                 "impact": round(impact, 3),
                 "direction": "worse" if impact > 0.05 else "better" if impact < -0.05 else "neutral",
@@ -104,12 +126,50 @@ class NutriScoreModel:
         return sorted(out, key=lambda r: -abs(r["impact"]))
 
 
+# Clear mood words, checked before the model (see MODEL_CARD_MOOD.md). The model has no Tired class
+# and almost no Calm data, so these words decide when present. Matched as word starts.
+MOOD_WORDS = {
+    "Stressed": ["stress", "anxious", "anxiety", "overwhelm", "deadline", "panic", "worried", "worrying", "nervous",
+                 "freaking out", "under pressure", "tense"],
+    "Tired": ["tired", "exhausted", "sleepy", "drained", "fatigue", "worn out", "no energy", "knackered", "shattered",
+              "barely slept", "running on empty", "can't keep my eyes open"],
+    "Calm": ["calm", "relaxed", "relaxing", "peaceful", "chilled", "chilling", "at ease", "serene", "unwind"],
+}
+NEGATION = re.compile(r"\b(?:not|never|no|isn't|wasn't|aren't|don't|didn't|doesn't|nothing|hardly|no longer)\W+(?:\w+\W+){0,2}$")
+
+
+def mood_keywords(text: str) -> set[str]:
+    """Moods whose words appear in the text and are not negated ("not tired" does not count)."""
+    t = text.lower().replace("’", "'")
+    hits = set()
+    for mood, words in MOOD_WORDS.items():
+        for w in words:
+            for m in re.finditer(r"\b" + re.escape(w), t):
+                if not NEGATION.search(t[:m.start()]):
+                    hits.add(mood)
+    return hits
+
+
+def apply_mood_rules(model_mood: str, hits: set[str]) -> str:
+    """Priority Stressed > Tired > Sad > others. Stressed/Tired words override the model; a Calm word
+    overrides it unless the model says Stressed or Sad."""
+    for mood in ("Stressed", "Tired"):
+        if mood in hits:
+            return mood
+    if "Calm" in hits and model_mood not in {"Stressed", "Sad"}:
+        return "Calm"
+    return model_mood
+
+
 class MoodModel:
     def __init__(self, path: Path = MODELS_DIR / "mood.joblib"):
         self.model = joblib.load(path)
-        self.labels = list(self.model.classes_)
+        self.labels = list(self.model.classes_) + ["Tired"]
 
     def predict(self, text: str) -> dict:
         p = self.model.predict_proba([text])[0]
         classes = list(self.model.classes_)
-        return {"mood": classes[int(p.argmax())], "probabilities": {c: round(float(v), 4) for c, v in zip(classes, p)}}
+        model_mood = classes[int(p.argmax())]
+        mood = apply_mood_rules(model_mood, mood_keywords(text))
+        return {"mood": mood, "source": "model" if mood == model_mood else "keywords",
+                "probabilities": {c: round(float(v), 4) for c, v in zip(classes, p)}}
