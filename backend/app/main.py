@@ -67,7 +67,7 @@ def detail(row: pd.Series, profile: Profile) -> dict:
         "allergy_conflicts": allergy_conflicts(row, allergies),
         "alternatives": [summary(r) for _, r in cat.alternatives(row, diets, allergies).iterrows()],
         "variations": [summary(r) for _, r in cat.variations(row, diets, allergies).iterrows()],
-        "source": f"Open Food Facts, product {row['code']} (ODbL)",
+        "source": "Open Food Facts",
     }
 
 
@@ -88,7 +88,7 @@ def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([
             allergy: list[str] = Query([], max_length=20)):
     row = state["cat"].get(code)
     if row is None:
-        raise HTTPException(404, f"No product with barcode {code} in the local catalogue")
+        raise HTTPException(404, f"We don't have a product with barcode {code} yet.")
     return detail(row, Profile(dietaryPreferences=diet, allergies=allergy))
 
 
@@ -105,7 +105,7 @@ def compare(req: CompareRequest):
         if item.code:
             row = state["cat"].get(item.code)
             if row is None:
-                raise HTTPException(404, f"No product with barcode {item.code}")
+                raise HTTPException(404, f"We don't have a product with barcode {item.code} yet.")
             name, nutrients = row["name"], nutrients_of(row)
         else:
             name, nutrients = item.name or "Custom snack", item.nutrients.model_dump()
@@ -134,15 +134,15 @@ def recommend(req: RecommendRequest):
 async def scan(image: UploadFile = File(...)):
     data = await image.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(413, "Image larger than 8 MB")
+        raise HTTPException(413, "That photo is too large. Please use one under 8 MB.")
     try:
         img = Image.open(io.BytesIO(data))
         img.load()
     except (UnidentifiedImageError, OSError):
-        raise HTTPException(415, "Not a readable image")
+        raise HTTPException(415, "We couldn't open that file. Please choose a photo.")
     codes = list(dict.fromkeys(r.text for r in zxingcpp.read_barcodes(img) if r.text.isdigit()))
     if not codes:
-        raise HTTPException(422, "No barcode found. Try a sharper, closer photo of the barcode, or type the number.")
+        raise HTTPException(422, "We couldn't find a barcode in that photo. Try a sharper, closer shot, or type the number below.")
     cat: Catalogue = state["cat"]
     return {"barcodes": codes, "products": [card(cat.get(c)) for c in codes if cat.get(c) is not None]}
 
