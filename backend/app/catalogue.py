@@ -69,7 +69,7 @@ CRAVING_NUTRIENTS = {
 }
 SUGGESTION_SUBGROUPS = {"Dried fruits"}
 # Open Food Facts files some of these under snack groups; they are ingredients or meals, not snacks.
-NOT_SNACK_CATEGORIES = ("dietary-supplements|sweeteners|food-additives|canned|frozen|flours|jams|soups|meals|yogurts"
+NOT_SNACK_CATEGORIES = ("salted-spreads|yeast-extract|dietary-supplements|sweeteners|food-additives|canned|frozen|flours|jams|soups|meals|yogurts"
                         "|milks|tofu|baking|cooking|breakfast-cereals|flakes|porridge|pancake|ground-almonds|almond-powder")
 PROCESSED_CATEGORIES = {"Sweets", "Beverages", "Baked Products", "Breakfast Cereals", "Snacks"}
 # Sold in an English-speaking market. Suggestions prefer these; search still covers every product.
@@ -81,7 +81,9 @@ FOREIGN_NAME_WORDS = re.compile(
     r"|framboises?|pommes?|citron|miel|confiture|saveur|gras|pur|pains?|barres?|gaufres|tarte|avoine|cajou|noir|blanc"
     r"|fromage|canard|foie|petits|galettes|con|sin|galletas|leche|sabor|fresa|almendras|di|alla|del|cioccolato"
     r"|fondente|gusto|classico|nocciole|mit|und|schokolade|oliven|kekse|vollmilch|zartbitter|nuss|salz|gesalzen"
-    r"|met|en|smaak|koekjes|chocolade|zout|noten|pinda)\b|smaak|schoko|koek")
+    r"|met|en|smaak|koekjes|chocolade|zout|noten|pinda)\b|smaak|schoko|koek|mandel|meersalz|knusper|erdnuss|haselnuss|vollkorn|gebrannt|kichererbsen|waffeln|ristede|saltede|smaku|\bog\b")
+# Ingredients and meal parts that OFF files under snack groups; never suggest them as a snack.
+NOT_SNACK_NAMES = re.compile(r"\b(?:mix|filling|jam|yogh?urts?|tortillas?|frozen|ground|flour|flaked|slivered|sliced|blanched|powder|drinks?|shakes?)\b", re.I)
 # Name words too vague to make two products "the same kind of snack".
 GENERIC_NAME_WORDS = {"with", "and", "the", "flavor", "flavored", "flavour", "flavoured", "organic", "natural", "original",
                       "classic", "mini", "minis", "snack", "snacks", "pack", "style", "free", "light", "family", "size",
@@ -213,6 +215,7 @@ class Catalogue:
                   seed: int = 0) -> pd.DataFrame:
         df = self.distinct[self.constraint_mask(self.distinct, diets, allergies)]
         df = df[df["name"].str.len() >= 4]  # a product called just "Bar" is no use as a suggestion
+        df = df[~df["name"].str.contains(NOT_SNACK_NAMES)]
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
         free_words = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
