@@ -5,6 +5,7 @@ form returns the page exactly as archived). Skips files that already exist; reru
 
 Usage: python -m ml.download_recipes            (from backend/)
 """
+import http.client
 import json
 import re
 import time
@@ -31,7 +32,7 @@ def get(url: str, tries: int = 4) -> bytes | None:
             if err.code == 404:
                 return None
             print(f"  retry {attempt} {url[-60:]} ({err.code})", flush=True)
-        except OSError as err:
+        except (OSError, http.client.HTTPException) as err:  # incl. a cut-off body (IncompleteRead)
             print(f"  retry {attempt} {url[-60:]} ({err})", flush=True)
         if attempt < tries:
             time.sleep(30 * attempt)  # the archive refuses connections for a while after bursts
