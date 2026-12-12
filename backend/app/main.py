@@ -13,8 +13,10 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
 from app.catalogue import NUTRIENTS, Catalogue, allergy_conflicts, ingredients_incomplete
+from app.kitchen import RECIPES, Kitchen
 from app.models import MoodModel, NutriScoreModel, reason_text
 from app.schemas import CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
+from app.vision import SNACKS, PhotoRecognizer
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -24,7 +26,8 @@ state: dict = {}
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     model = NutriScoreModel()
-    state.update(model=model, mood=MoodModel(), cat=Catalogue(model))
+    cat = Catalogue(model)
+    state.update(model=model, mood=MoodModel(), cat=cat, kitchen=Kitchen(model, cat))
     yield
     state.clear()
 
@@ -32,6 +35,15 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Smart Snack Predictor", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["GET", "POST"], allow_headers=["*"])
+if (RECIPES / "photos").exists():
+    app.mount("/api/photos", StaticFiles(directory=RECIPES / "photos"), name="photos")
+
+
+def recogniser() -> PhotoRecognizer | None:
+    """Loaded on first use (a few seconds); None when the weights have not been downloaded."""
+    if "vision" not in state:
+        state["vision"] = PhotoRecognizer() if PhotoRecognizer.available() else None
+    return state["vision"]
 
 
 def nutrients_of(row: pd.Series) -> dict:
@@ -81,6 +93,21 @@ def health():
             "products": len(cat.df), "whole_foods": len(cat.foods)}
 
 
+@app.get("/api/lookup")
+def lookup(q: str = Query(min_length=2, max_length=120), diet: list[Diet] = Query([], max_length=5),
+           allergy: list[str] = Query([], max_length=20)):
+    """Any snack by name (or recipe id): recipes, then the catalogue, then USDA foods."""
+    k: Kitchen = state["kitchen"]
+    hit = k.resolve(q)
+    if hit is None:
+        raise HTTPException(404, f"We couldn't find a snack that matches \"{q}\". Try a simpler name, like \"apple\" or \"popcorn\".")
+    row, kind = hit["row"], hit["kind"]
+    out = detail(row, Profile(dietaryPreferences=diet, allergies=allergy)) if kind == "product" \
+        else k.detail(row, kind, diet, allergy)
+    exact = hit["score"] >= 0.95 or q.strip().lower() == str(row["name"]).lower()
+    return {**out, "kind": kind, "match": {"query": q, "name": row["name"], "score": round(hit["score"], 3), "exact": exact}}
+
+
 @app.get("/api/snacks")
 def search(q: str = Query(min_length=2, max_length=80), limit: int = Query(20, ge=1, le=50)):
     return [summary(r) for _, r in state["cat"].search(q, limit).iterrows()]
@@ -118,23 +145,40 @@ def compare(req: CompareRequest):
     return {"items": out, "best_index": best}
 
 
+def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=5, seed=0) -> list[dict]:
+    """Homemade ideas (pantry recipes first) and catalogue products, like the original 5 mixed ideas.
+    Up to 2 of 5 are recipes (more only when the pantry covers them); for a single pick, a pantry recipe
+    wins, otherwise it alternates between a recipe and a product by seed."""
+    cat: Catalogue = state["cat"]
+    k: Kitchen = state["kitchen"]
+    home = k.suggest(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, pantry=p.pantryItems,
+                     craving=craving, activity=activity, mood=mood, time_of_day=time_of_day, limit=max(1, limit), seed=seed)
+    full = int(home["full"].sum()) if "full" in home else 0
+    n_home = min(len(home), max(full, (limit * 2) // 5 if limit > 1 else (1 if full or seed % 2 == 0 else 0)))
+    items = [{**k.card(r, "recipe"), "uses": list(r["uses"]) if isinstance(r.get("uses"), list) else []}
+             for _, r in home.head(n_home).iterrows()]
+    rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, craving=craving,
+                         activity=activity, mood=mood, time_of_day=time_of_day, limit=limit - len(items), seed=seed) \
+        if limit > len(items) else pd.DataFrame()
+    return items + [{**card(r), "kind": "product"} for _, r in rows.iterrows()]
+
+
 @app.post("/api/recommend")
 def recommend(req: RecommendRequest):
     cat: Catalogue = state["cat"]
     p = req.profile
-    rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, craving=req.craving,
-                         activity=req.activity, mood=req.mood or "", time_of_day=req.time_of_day, limit=req.limit,
-                         seed=req.seed)
+    rules = cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "", p.goals, req.time_of_day)
+    rules.append("Homemade ideas from USDA MyPlate Kitchen recipes" + (", using your pantry first" if p.pantryItems else ""))
     return {
-        "items": [card(r) for _, r in rows.iterrows()],
-        "rules_applied": cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "",
-                                           p.goals, req.time_of_day),
+        "items": mixed(p, req.craving, req.activity, req.mood or "", req.time_of_day, req.limit, req.seed),
+        "rules_applied": rules,
         "ranking": "70% model health score + 30% rule-based preferences",
     }
 
 
 @app.post("/api/scan")
 async def scan(image: UploadFile = File(...)):
+    """Barcode first (product lookup); otherwise the on-device photo recogniser names the snack."""
     data = await image.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "That photo is too large. Please use one under 8 MB.")
@@ -144,29 +188,68 @@ async def scan(image: UploadFile = File(...)):
     except (UnidentifiedImageError, OSError):
         raise HTTPException(415, "We couldn't open that file. Please choose a photo.")
     codes = list(dict.fromkeys(r.text for r in zxingcpp.read_barcodes(img) if r.text.isdigit()))
-    if not codes:
-        raise HTTPException(422, "We couldn't find a barcode in that photo. Try a sharper, closer shot, or type the number below.")
     cat: Catalogue = state["cat"]
-    return {"barcodes": codes, "products": [card(cat.get(c)) for c in codes if cat.get(c) is not None]}
+    products = [card(cat.get(c)) for c in codes if cat.get(c) is not None]
+    if products:
+        return {"barcodes": codes, "products": products, "recognition": None, "snack": None}
+    rec = recogniser()
+    if rec is None:
+        if codes:
+            raise HTTPException(404, f"We read barcode {', '.join(codes)}, but we don't have that product yet.")
+        raise HTTPException(422, "We couldn't find a barcode in that photo. Try a sharper, closer shot, or type the number below.")
+    r = rec.predict(img)
+    k: Kitchen = state["kitchen"]
+
+    def snack_for(label: str) -> dict | None:
+        q = SNACKS.get(label)
+        hit = k.resolve(q, sources=("food",)) if q else k.resolve(label)
+        if hit is None:
+            return None
+        row, kind = hit["row"], hit["kind"]
+        c = {**card(row), "kind": "product"} if kind == "product" else k.card(row, kind)
+        return {**c, "name": label.capitalize(), "matched_name": row["name"]}
+
+    guesses = [{**g, "snack": snack_for(g["label"]) if g["label"] in SNACKS else None} for g in r["guesses"]]
+    return {"barcodes": codes, "products": [], "recognition": {**r, "guesses": guesses},
+            "snack": guesses[0]["snack"] if r["sure"] else None}
 
 
 @app.post("/api/pantry")
 def pantry(req: PantryRequest):
-    items, unmatched = state["cat"].pantry(req.items, req.profile.allergies)
-    for it in items:
+    """Recipes the pantry covers (staples like salt, oil and spices assumed), then simple pairings."""
+    k: Kitchen = state["kitchen"]
+    p = req.profile
+    recipes = k.pantry_recipes(req.items, p.dietaryPreferences, p.allergies)
+    out = [{**k.detail(r, "recipe", p.dietaryPreferences, p.allergies), "kind": "recipe", "uses": list(r["uses"])}
+           for _, r in recipes.iterrows()]
+    items, unmatched = state["cat"].pantry(req.items, p.allergies)
+    for it in items[:max(0, 5 - len(out))]:
         it["prediction"] = state["model"].predict(it["nutrients"])
         it["reason"] = reason_text(it["prediction"])
-    return {"items": items, "unmatched": unmatched,
-            "note": "Combined nutrition assumes equal weights of each ingredient. Grades come from a model trained on packaged snacks."}
+        it["kind"] = "pairing"
+        out.append(it)
+    return {"items": out, "unmatched": unmatched,
+            "note": "Recipes are from USDA MyPlate Kitchen and assume you have salt, oil, water and spices. "
+                    "Pairs are equal weights of each ingredient."}
+
+
+MOOD_WHY = {"Happy": "Keeps the good mood going:", "Energetic": "Fuel that keeps up with you:",
+            "Calm": "A light pick for a calm moment:", "Neutral": "A simple everyday pick:",
+            "Stressed": "Something steady for a stressful day:", "Sad": "A kind pick for a low day:",
+            "Tired": "Steady energy for a tired day:"}
 
 
 @app.post("/api/mood")
 def mood(req: MoodRequest):
     m = state["mood"].predict(req.text)
     p = req.profile
-    rows = state["cat"].recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals,
-                                  mood=m["mood"], limit=1, seed=req.seed)
-    return {**m, "suggestion": card(rows.iloc[0]) if len(rows) else None,
+    healthy = lambda i: i["prediction"]["grade"] in "AB"  # the original only ever suggested a Healthy snack here
+    items = [i for i in mixed(p, mood=m["mood"], limit=1, seed=req.seed) if healthy(i)] \
+        or [i for i in mixed(p, mood=m["mood"], limit=5, seed=req.seed) if healthy(i)][:1]
+    if items:  # ...and explained the pick in terms of the mood
+        why = items[0]["reason"]
+        items[0]["reason"] = f'{MOOD_WHY[m["mood"]]} {why[:1].lower()}{why[1:]}.' if why else MOOD_WHY[m["mood"]].rstrip(":") + "."
+    return {**m, "suggestion": items[0] if items else None,
             "rules_applied": state["cat"].applied_rules(p.dietaryPreferences, p.allergies, mood=m["mood"], goals=p.goals)}
 
 
