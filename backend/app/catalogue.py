@@ -130,6 +130,23 @@ def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
     return found
 
 
+def preference(df: pd.DataFrame, goals, activity: str = "", mood: str = "", time_of_day: str | None = None) -> pd.Series:
+    """Preference in [0, 1] from rules (activity, goals, mood, time of day); ranking adds it to the model's score."""
+    pref = pd.Series(0.0, index=df.index)
+    a = activity.lower()
+    if WORKOUT.search(a) or "Gain Muscle" in goals:
+        pref += (df["proteins"].clip(0, 30) / 30)
+    if "Lose Weight" in goals:
+        pref += 1 - df["energy_kcal"].clip(0, 600) / 600
+    if FOCUS.search(a) or mood in {"Stressed", "Sad", "Tired"}:
+        pref += 1 - df["sugars"].clip(0, 50) / 50
+    if mood == "Tired" or time_of_day == "morning":
+        pref += df["fiber"].fillna(0).clip(0, 10) / 10
+    if time_of_day == "evening":
+        pref += 1 - df["energy_kcal"].clip(0, 600) / 600
+    return pref / max(pref.max(), 1e-9) if len(pref) and pref.max() > 0 else pref
+
+
 class Catalogue:
     def __init__(self, model: NutriScoreModel, processed: Path = PROCESSED):
         self.model = model
@@ -229,21 +246,7 @@ class Catalogue:
                     narrowed = narrowed[keep(narrowed)]
             df = narrowed if len(narrowed) >= limit else df  # never return nothing because of a craving word
 
-        # Preference in [0, 1] from rules; the model's health score carries most of the weight.
-        pref = pd.Series(0.0, index=df.index)
-        a = activity.lower()
-        if WORKOUT.search(a) or "Gain Muscle" in goals:
-            pref += (df["proteins"].clip(0, 30) / 30)
-        if "Lose Weight" in goals:
-            pref += 1 - df["energy_kcal"].clip(0, 600) / 600
-        if FOCUS.search(a) or mood in {"Stressed", "Sad", "Tired"}:
-            pref += 1 - df["sugars"].clip(0, 50) / 50
-        if mood == "Tired" or time_of_day == "morning":
-            pref += df["fiber"].fillna(0).clip(0, 10) / 10
-        if time_of_day == "evening":
-            pref += 1 - df["energy_kcal"].clip(0, 600) / 600
-        pref = pref / max(pref.max(), 1e-9) if pref.max() > 0 else pref
-        rank = 0.7 * df["health_score"] / 100 + 0.3 * pref
+        rank = 0.7 * df["health_score"] / 100 + 0.3 * preference(df, goals, activity, mood, time_of_day)
 
         pool = df.assign(rank=rank).sort_values("rank", ascending=False).drop_duplicates(subset="name")
         # English names whenever there are any: only English if enough, else every English one topped up.
