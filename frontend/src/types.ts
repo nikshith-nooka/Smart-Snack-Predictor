@@ -64,6 +64,24 @@ export interface GeneratedSnack {
   officialGrade?: Grade | null;
   nutrition?: Nutrition;      // per 100 g
   servingG?: number | null;
+  snackId?: string;           // recipe, estimate or USDA food id: opens /snack/<snackId>
+  kind?: 'product' | 'recipe' | 'estimate' | 'food' | 'pairing';
+  pantryUses?: string[];      // pantry items a recipe uses
+}
+
+/** What the scanner saw in a photo without a known barcode. */
+export interface PhotoGuess {
+  label: string;
+  probability: number;
+  snack: GeneratedSnack | null;
+}
+
+export interface ScanResult {
+  /** The snack, when a barcode matched or the recogniser is sure. */
+  snack: GeneratedSnack | null;
+  fromBarcode: boolean;
+  /** Recogniser output: null when a barcode was found. */
+  photo: { isFood: boolean; sure: boolean; guesses: PhotoGuess[] } | null;
 }
 
 export type ImageClassificationResult = GeneratedSnack;
@@ -97,6 +115,12 @@ export interface SnackDetails extends GeneratedSnack {
   allergensDeclared?: string[];
   ingredientsIncomplete?: boolean;
   source?: string;
+  /** Free-text lookups: what the name matched. */
+  match?: { query: string; name: string; exact: boolean };
+  servings?: number | null;
+  servingSize?: string;
+  perServing?: Partial<Nutrition>;
+  description?: string;
 }
 
 export interface LoggedSnack {
