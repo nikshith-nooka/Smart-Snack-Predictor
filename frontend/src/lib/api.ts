@@ -1,6 +1,6 @@
 // Client for the local FastAPI backend. Replaces services/geminiService.ts; returns the same
 // shapes the Gemini functions returned, plus the model fields (prediction, official grade, ...).
-import type { GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, Prediction, SnackDetails, UserProfile } from '../types';
+import type { GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SnackDetails, UserProfile } from '../types';
 import { classify, splitIngredients, timeOfDay } from './rules';
 
 type ApiNutrients = {
@@ -11,10 +11,14 @@ type ApiSnack = {
     code?: string | null; name: string; brand?: string; image_url?: string | null; nutrients: ApiNutrients;
     serving_g?: number | null; predicted_grade?: Grade; official_grade?: Grade | null;
     prediction?: Prediction; reason?: string;
+    id?: string; kind?: GeneratedSnack['kind']; uses?: string[];
 };
 type ApiDetail = ApiSnack & {
-    ingredients: string; ingredients_incomplete: boolean; diet: SnackDetails['diet']; allergens_declared: string[]; allergy_conflicts: string[];
+    ingredients?: string; ingredients_list?: string[]; instructions?: string[]; ingredients_incomplete: boolean;
+    diet: SnackDetails['diet'] | null; allergens_declared: string[]; allergy_conflicts: string[];
     alternatives: ApiSnack[]; variations: ApiSnack[]; source: string;
+    match?: { query: string; name: string; exact: boolean };
+    servings?: number | null; serving_size?: string; per_serving?: ApiNutrients; description?: string;
 };
 
 export type NutrientInput = Omit<ApiNutrients, 'fiber' | 'fruits_veg_legumes'> & { fiber?: number | null; fruits_veg_legumes?: number | null };
@@ -39,7 +43,7 @@ const post = <T,>(path: string, body: unknown) =>
     request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 const profileBody = (p: UserProfile) => ({
-    dietaryPreferences: p.dietaryPreferences, allergies: p.allergies, goals: p.goals,
+    dietaryPreferences: p.dietaryPreferences, allergies: p.allergies, goals: p.goals, pantryItems: p.pantryItems ?? [],
 });
 
 export const toNutrition = (n: ApiNutrients): Nutrition => ({
@@ -61,6 +65,9 @@ export const toSnack = (s: ApiSnack): GeneratedSnack => {
         officialGrade: s.official_grade ?? null,
         nutrition: toNutrition(s.nutrients),
         servingG: s.serving_g ?? null,
+        snackId: s.kind && s.kind !== 'product' ? s.id : undefined,
+        kind: s.kind,
+        pantryUses: s.uses?.length ? s.uses : undefined,
     };
 };
 
@@ -82,26 +89,42 @@ export const getDashboardSuggestion = async (profile: UserProfile): Promise<Gene
     return r.items[0] ? toSnack(r.items[0]) : null;
 };
 
-export const getSnackDetails = async (code: string, profile: UserProfile): Promise<SnackDetails> => {
-    const q = new URLSearchParams();
-    profile.dietaryPreferences.forEach(d => q.append('diet', d));
-    profile.allergies.forEach(a => q.append('allergy', a));
-    const d = await request<ApiDetail>(`/api/snacks/${encodeURIComponent(code)}?${q}`);
+const toDetails = (d: ApiDetail): SnackDetails => {
     const alternativeItems = d.alternatives.map(toSnack), variationItems = d.variations.map(toSnack);
     return {
         ...toSnack(d),
         nutrition: toNutrition(d.nutrients),
-        ingredients: d.ingredients ? splitIngredients(d.ingredients) : [],
+        ingredients: d.ingredients_list ?? (d.ingredients ? splitIngredients(d.ingredients) : []),
         ingredientsIncomplete: d.ingredients_incomplete,
-        instructions: [],
+        instructions: d.instructions ?? [],
         alternatives: alternativeItems.map(s => s.name),
         variations: variationItems.map(s => s.name),
         alternativeItems, variationItems,
         allergyConflicts: d.allergy_conflicts,
-        diet: d.diet,
+        diet: d.diet ?? undefined,
         allergensDeclared: d.allergens_declared,
         source: d.source,
+        match: d.match,
+        servings: d.servings,
+        servingSize: d.serving_size,
+        perServing: d.per_serving ? toNutrition(d.per_serving) : undefined,
+        description: d.description,
     };
+};
+
+const profileQuery = (profile: UserProfile) => {
+    const q = new URLSearchParams();
+    profile.dietaryPreferences.forEach(d => q.append('diet', d));
+    profile.allergies.forEach(a => q.append('allergy', a));
+    return q;
+};
+
+/** A barcode, a recipe id, or any snack name ("apple slices with peanut butter"). */
+export const getSnackDetails = async (idOrName: string, profile: UserProfile): Promise<SnackDetails> => {
+    const q = profileQuery(profile);
+    if (/^\d{4,14}$/.test(idOrName)) return toDetails(await request<ApiDetail>(`/api/snacks/${idOrName}?${q}`));
+    q.set('q', idOrName);
+    return toDetails(await request<ApiDetail>(`/api/lookup?${q}`));
 };
 
 /** One row per product name: the same snack is often listed under several barcodes. */
@@ -109,24 +132,30 @@ export const searchSnacks = async (q: string): Promise<GeneratedSnack[]> =>
     (await request<ApiSnack[]>(`/api/snacks?q=${encodeURIComponent(q)}&limit=20`)).map(toSnack)
         .filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).slice(0, 10);
 
-/** Photo -> barcode -> catalogue product. */
-export const classifySnackFromImage = async (file: File): Promise<GeneratedSnack> => {
+/** Photo -> barcode -> catalogue product; without a known barcode, the on-device recogniser names the snack. */
+export const classifySnackFromImage = async (file: File): Promise<ScanResult> => {
     const form = new FormData();
     form.append('image', file);
-    const r = await request<{ barcodes: string[]; products: ApiSnack[] }>('/api/scan', { method: 'POST', body: form });
-    if (!r.products.length) throw new Error(`We read barcode ${r.barcodes.join(', ')}, but we don't have that product yet.`);
-    return toSnack(r.products[0]);
+    const r = await request<{
+        products: ApiSnack[]; snack: ApiSnack | null;
+        recognition: { is_food: boolean; sure: boolean; guesses: { label: string; probability: number; snack: ApiSnack | null }[] } | null;
+    }>('/api/scan', { method: 'POST', body: form });
+    if (r.products.length) return { snack: toSnack(r.products[0]), fromBarcode: true, photo: null };
+    const rec = r.recognition!;
+    const guesses: PhotoGuess[] = rec.guesses.map(g => ({ label: g.label, probability: g.probability, snack: g.snack ? toSnack(g.snack) : null }));
+    return { snack: r.snack ? toSnack(r.snack) : null, fromBarcode: false, photo: { isFood: rec.is_food, sure: rec.sure, guesses } };
 };
 
-type ApiPantryItem = {
-    name: string; ingredients: { item: string; matched_food: string; source: string; fdc_id: number }[];
+type ApiPantryItem = (ApiDetail & { kind: 'recipe' }) | {
+    kind: 'pairing'; name: string; ingredients: { item: string; matched_food: string; source: string; fdc_id: number }[];
     nutrients: ApiNutrients; prediction: Prediction; reason: string;
 };
 
+/** Recipes the pantry covers first, then simple pairings of the items. */
 export const generatePantrySnacks = async (items: string[], profile: UserProfile): Promise<{ snacks: SnackDetails[]; unmatched: string[] }> => {
     const r = await post<{ items: ApiPantryItem[]; unmatched: string[] }>('/api/pantry', { items, profile: profileBody(profile) });
-    const snacks = r.items.map((p): SnackDetails => ({
-        ...toSnack({ name: p.name, nutrients: p.nutrients, prediction: p.prediction, reason: p.reason }),
+    const snacks = r.items.map((p): SnackDetails => p.kind === 'recipe' ? toDetails(p) : {
+        ...toSnack({ name: p.name, nutrients: p.nutrients, prediction: p.prediction, reason: p.reason, kind: 'pairing' }),
         nutrition: toNutrition(p.nutrients),
         ingredients: p.ingredients.map(i => `${i.item}: ${i.matched_food}`),
         instructions: p.ingredients.length > 1
@@ -134,7 +163,7 @@ export const generatePantrySnacks = async (items: string[], profile: UserProfile
             : [`Portion the ${p.ingredients[0].item}.`, 'Nutrition is per 100 g.'],
         alternatives: [], variations: [], allergyConflicts: [],
         source: 'USDA FoodData Central',
-    }));
+    });
     return { snacks, unmatched: r.unmatched };
 };
 
