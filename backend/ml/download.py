@@ -22,6 +22,8 @@ SOURCES = {
     "openfoodfacts.csv.gz": "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz",
     # USDA FoodData Central SR Legacy, public domain. ~6 MB.
     "usda_sr_legacy.zip": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip",
+    # USDA FoodData Central FNDDS ("survey foods": dishes as eaten), public domain. ~3 MB. Used by ml.build_recipes.
+    "usda_fndds.zip": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_csv_2024-10-31.zip",
     # GoEmotions (simplified split), Apache-2.0.
     "goemotions_train.parquet": "https://huggingface.co/datasets/google-research-datasets/go_emotions/resolve/main/simplified/train-00000-of-00001.parquet",
     "goemotions_validation.parquet": "https://huggingface.co/datasets/google-research-datasets/go_emotions/resolve/main/simplified/validation-00000-of-00001.parquet",
