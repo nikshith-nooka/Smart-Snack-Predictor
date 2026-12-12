@@ -34,6 +34,7 @@ class Profile(BaseModel):
     dietaryPreferences: list[Diet] = Field(default_factory=list, max_length=5)
     allergies: list[str] = Field(default_factory=list, max_length=20)
     goals: list[Goal] = Field(default_factory=list, max_length=4)
+    pantryItems: list[str] = Field(default_factory=list, max_length=30)
 
 
 class PredictRequest(BaseModel):
