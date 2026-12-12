@@ -1,0 +1,1575 @@
+[
+ {
+  "id": "estimate-samosa",
+  "name": "Samosa",
+  "ingredients": [
+   "wheat flour",
+   "potatoes",
+   "oil",
+   "peas",
+   "onions"
+  ],
+  "per_100g": {
+   "energy_kcal": 293.33,
+   "fat": 16.0,
+   "saturated_fat": 2.45,
+   "carbohydrates": 33.07,
+   "sugars": 1.17,
+   "fiber": 2.06,
+   "proteins": 4.43,
+   "salt": 1.03
+  },
+  "fruits_veg_legumes": 52.1,
+  "usda_matches": [
+   {
+    "ingredient": "wheat flour",
+    "usda": "Wheat flour, white, all-purpose, unenriched",
+    "fdc_id": 169761,
+    "grams": 30
+   },
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 35
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 15
+   },
+   {
+    "ingredient": "peas",
+    "usda": "Peas, green, frozen, cooked, boiled, drained, without salt",
+    "fdc_id": 170017,
+    "grams": 10
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 5
+   },
+   {
+    "ingredient": "salt",
+    "usda": "Salt, table",
+    "fdc_id": 173468,
+    "grams": 1
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-pakora",
+  "name": "Pakora",
+  "ingredients": [
+   "chickpea flour",
+   "onions",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 272.92,
+   "fat": 17.74,
+   "saturated_fat": 2.61,
+   "carbohydrates": 21.15,
+   "sugars": 5.51,
+   "fiber": 3.99,
+   "proteins": 7.31,
+   "salt": 1.06
+  },
+  "fruits_veg_legumes": 67.7,
+  "usda_matches": [
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 30
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 35
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 15
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 15
+   },
+   {
+    "ingredient": "salt",
+    "usda": "Salt, table",
+    "fdc_id": 173468,
+    "grams": 1
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-onion-bhaji",
+  "name": "Onion Bhaji",
+  "ingredients": [
+   "chickpea flour",
+   "onions",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 272.91,
+   "fat": 18.37,
+   "saturated_fat": 2.73,
+   "carbohydrates": 20.53,
+   "sugars": 6.17,
+   "fiber": 3.9,
+   "proteins": 6.62,
+   "salt": 1.11
+  },
+  "fruits_veg_legumes": 82.4,
+  "usda_matches": [
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 25
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 50
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 15
+   },
+   {
+    "ingredient": "salt",
+    "usda": "Salt, table",
+    "fdc_id": 173468,
+    "grams": 1
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-bhel-puri",
+  "name": "Bhel Puri",
+  "ingredients": [
+   "rice",
+   "potatoes",
+   "onions",
+   "tomatoes",
+   "chickpea flour",
+   "oil",
+   "tamarinds",
+   "sugars",
+   "peanuts"
+  ],
+  "per_100g": {
+   "energy_kcal": 281.67,
+   "fat": 5.92,
+   "saturated_fat": 0.93,
+   "carbohydrates": 51.68,
+   "sugars": 8.48,
+   "fiber": 2.47,
+   "proteins": 5.35,
+   "salt": 0.02
+  },
+  "fruits_veg_legumes": 53.4,
+  "usda_matches": [
+   {
+    "ingredient": "rice",
+    "usda": "Cereals ready-to-eat, rice, puffed, fortified",
+    "fdc_id": 173912,
+    "grams": 40
+   },
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 20
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 10
+   },
+   {
+    "ingredient": "tomatoes",
+    "usda": "Tomatoes, red, ripe, raw, year round average",
+    "fdc_id": 170457,
+    "grams": 10
+   },
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 5
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 3
+   },
+   {
+    "ingredient": "tamarinds",
+    "usda": "Tamarinds, raw",
+    "fdc_id": 167763,
+    "grams": 5
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 5
+   },
+   {
+    "ingredient": "peanuts",
+    "usda": "Peanuts, all types, dry-roasted, without salt",
+    "fdc_id": 173806,
+    "grams": 5
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-pani-puri",
+  "name": "Pani Puri",
+  "ingredients": [
+   "wheat flour",
+   "oil",
+   "potatoes",
+   "chickpeas",
+   "tamarinds",
+   "sugars"
+  ],
+  "per_100g": {
+   "energy_kcal": 206.16,
+   "fat": 8.71,
+   "saturated_fat": 1.32,
+   "carbohydrates": 28.54,
+   "sugars": 5.16,
+   "fiber": 2.22,
+   "proteins": 3.86,
+   "salt": 0.01
+  },
+  "fruits_veg_legumes": 38.4,
+  "usda_matches": [
+   {
+    "ingredient": "wheat flour",
+    "usda": "Wheat flour, white, all-purpose, unenriched",
+    "fdc_id": 169761,
+    "grams": 20
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 8
+   },
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 20
+   },
+   {
+    "ingredient": "chickpeas",
+    "usda": "Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt",
+    "fdc_id": 173757,
+    "grams": 15
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 30
+   },
+   {
+    "ingredient": "tamarinds",
+    "usda": "Tamarinds, raw",
+    "fdc_id": 167763,
+    "grams": 3
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 3
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-dhokla",
+  "name": "Dhokla",
+  "ingredients": [
+   "chickpea flour",
+   "yogurt",
+   "oil",
+   "sugars"
+  ],
+  "per_100g": {
+   "energy_kcal": 193.51,
+   "fat": 7.04,
+   "saturated_fat": 1.2,
+   "carbohydrates": 23.64,
+   "sugars": 6.69,
+   "fiber": 3.9,
+   "proteins": 8.62,
+   "salt": 1.08
+  },
+  "fruits_veg_legumes": 36.1,
+  "usda_matches": [
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 35
+   },
+   {
+    "ingredient": "yogurt",
+    "usda": "Yogurt, plain, whole milk",
+    "fdc_id": 171284,
+    "grams": 15
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 40
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 4
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 2
+   },
+   {
+    "ingredient": "salt",
+    "usda": "Salt, table",
+    "fdc_id": 173468,
+    "grams": 1
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-idli",
+  "name": "Idli",
+  "ingredients": [
+   "rice",
+   "mungo beans"
+  ],
+  "per_100g": {
+   "energy_kcal": 125.35,
+   "fat": 0.33,
+   "saturated_fat": 0.06,
+   "carbohydrates": 25.89,
+   "sugars": 0.03,
+   "fiber": 2.16,
+   "proteins": 4.3,
+   "salt": 0.02
+  },
+  "fruits_veg_legumes": 10.0,
+  "usda_matches": [
+   {
+    "ingredient": "rice",
+    "usda": "Rice, white, long-grain, regular, raw, unenriched",
+    "fdc_id": 169756,
+    "grams": 25
+   },
+   {
+    "ingredient": "mungo beans",
+    "usda": "Mungo beans, mature seeds, raw",
+    "fdc_id": 174259,
+    "grams": 10
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 65
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-dosa",
+  "name": "Dosa",
+  "ingredients": [
+   "rice",
+   "mungo beans",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 174.98,
+   "fat": 5.69,
+   "saturated_fat": 0.88,
+   "carbohydrates": 26.57,
+   "sugars": 0.03,
+   "fiber": 1.92,
+   "proteins": 4.09,
+   "salt": 0.02
+  },
+  "fruits_veg_legumes": 8.6,
+  "usda_matches": [
+   {
+    "ingredient": "rice",
+    "usda": "Rice, white, long-grain, regular, raw, unenriched",
+    "fdc_id": 169756,
+    "grams": 25
+   },
+   {
+    "ingredient": "mungo beans",
+    "usda": "Mungo beans, mature seeds, raw",
+    "fdc_id": 174259,
+    "grams": 8
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 55
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 5
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-vada",
+  "name": "Vada",
+  "ingredients": [
+   "mungo beans",
+   "oil",
+   "onions"
+  ],
+  "per_100g": {
+   "energy_kcal": 332.15,
+   "fat": 20.74,
+   "saturated_fat": 3.1,
+   "carbohydrates": 26.97,
+   "sugars": 0.29,
+   "fiber": 8.32,
+   "proteins": 11.39,
+   "salt": 0.05
+  },
+  "fruits_veg_legumes": 50.0,
+  "usda_matches": [
+   {
+    "ingredient": "mungo beans",
+    "usda": "Mungo beans, mature seeds, raw",
+    "fdc_id": 174259,
+    "grams": 45
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 30
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 20
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 5
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-vada-pav",
+  "name": "Vada Pav",
+  "ingredients": [
+   "rolls",
+   "potatoes",
+   "chickpea flour",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 306.09,
+   "fat": 14.49,
+   "saturated_fat": 2.37,
+   "carbohydrates": 36.61,
+   "sugars": 3.91,
+   "fiber": 2.48,
+   "proteins": 7.73,
+   "salt": 0.58
+  },
+  "fruits_veg_legumes": 40.9,
+  "usda_matches": [
+   {
+    "ingredient": "rolls",
+    "usda": "Rolls, dinner, plain, commercially prepared (includes brown-and-serve)",
+    "fdc_id": 172793,
+    "grams": 45
+   },
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 30
+   },
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 8
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 10
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-kachori",
+  "name": "Kachori",
+  "ingredients": [
+   "wheat flour",
+   "oil",
+   "mung beans"
+  ],
+  "per_100g": {
+   "energy_kcal": 403.38,
+   "fat": 23.27,
+   "saturated_fat": 3.59,
+   "carbohydrates": 40.45,
+   "sugars": 1.46,
+   "fiber": 4.34,
+   "proteins": 8.65,
+   "salt": 0.01
+  },
+  "fruits_veg_legumes": 20.6,
+  "usda_matches": [
+   {
+    "ingredient": "wheat flour",
+    "usda": "Wheat flour, white, all-purpose, unenriched",
+    "fdc_id": 169761,
+    "grams": 35
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 22
+   },
+   {
+    "ingredient": "mung beans",
+    "usda": "Mung beans, mature seeds, raw",
+    "fdc_id": 174256,
+    "grams": 20
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 20
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-murukku",
+  "name": "Murukku",
+  "ingredients": [
+   "rice flour",
+   "chickpea flour",
+   "oil",
+   "seeds"
+  ],
+  "per_100g": {
+   "energy_kcal": 534.12,
+   "fat": 33.88,
+   "saturated_fat": 5.18,
+   "carbohydrates": 50.45,
+   "sugars": 1.73,
+   "fiber": 3.24,
+   "proteins": 7.01,
+   "salt": 0.03
+  },
+  "fruits_veg_legumes": 15.3,
+  "usda_matches": [
+   {
+    "ingredient": "rice flour",
+    "usda": "Rice flour, white, unenriched",
+    "fdc_id": 169714,
+    "grams": 50
+   },
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 15
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 30
+   },
+   {
+    "ingredient": "seeds",
+    "usda": "Seeds, sesame seeds, whole, dried",
+    "fdc_id": 170150,
+    "grams": 3
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-namkeen-mix",
+  "name": "Namkeen Mix",
+  "ingredients": [
+   "chickpea flour",
+   "oil",
+   "peanuts",
+   "rice"
+  ],
+  "per_100g": {
+   "energy_kcal": 575.52,
+   "fat": 43.63,
+   "saturated_fat": 6.57,
+   "carbohydrates": 34.5,
+   "sugars": 4.93,
+   "fiber": 5.8,
+   "proteins": 13.75,
+   "salt": 2.06
+  },
+  "fruits_veg_legumes": 56.7,
+  "usda_matches": [
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 35
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 30
+   },
+   {
+    "ingredient": "peanuts",
+    "usda": "Peanuts, all types, dry-roasted, without salt",
+    "fdc_id": 173806,
+    "grams": 20
+   },
+   {
+    "ingredient": "rice",
+    "usda": "Cereals ready-to-eat, rice, puffed, fortified",
+    "fdc_id": 173912,
+    "grams": 10
+   },
+   {
+    "ingredient": "salt",
+    "usda": "Salt, table",
+    "fdc_id": 173468,
+    "grams": 2
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-poha",
+  "name": "Poha",
+  "ingredients": [
+   "rice",
+   "oil",
+   "onions",
+   "peanuts",
+   "potatoes"
+  ],
+  "per_100g": {
+   "energy_kcal": 198.01,
+   "fat": 8.61,
+   "saturated_fat": 1.35,
+   "carbohydrates": 26.63,
+   "sugars": 0.9,
+   "fiber": 1.06,
+   "proteins": 3.49,
+   "salt": 0.01
+  },
+  "fruits_veg_legumes": 19.8,
+  "usda_matches": [
+   {
+    "ingredient": "rice",
+    "usda": "Rice, white, long-grain, regular, raw, unenriched",
+    "fdc_id": 169756,
+    "grams": 30
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 45
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 6
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 10
+   },
+   {
+    "ingredient": "peanuts",
+    "usda": "Peanuts, all types, dry-roasted, without salt",
+    "fdc_id": 173806,
+    "grams": 5
+   },
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 5
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-upma",
+  "name": "Upma",
+  "ingredients": [
+   "semolina",
+   "oil",
+   "onions",
+   "peas"
+  ],
+  "per_100g": {
+   "energy_kcal": 165.66,
+   "fat": 6.33,
+   "saturated_fat": 0.96,
+   "carbohydrates": 22.78,
+   "sugars": 0.48,
+   "fiber": 1.41,
+   "proteins": 4.01,
+   "salt": 0.01
+  },
+  "fruits_veg_legumes": 9.0,
+  "usda_matches": [
+   {
+    "ingredient": "semolina",
+    "usda": "Semolina, enriched",
+    "fdc_id": 169715,
+    "grams": 30
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 55
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 6
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 6
+   },
+   {
+    "ingredient": "peas",
+    "usda": "Peas, green, frozen, cooked, boiled, drained, without salt",
+    "fdc_id": 170017,
+    "grams": 3
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-jalebi",
+  "name": "Jalebi",
+  "ingredients": [
+   "wheat flour",
+   "sugars",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 441.95,
+   "fat": 20.25,
+   "saturated_fat": 3.09,
+   "carbohydrates": 64.07,
+   "sugars": 44.98,
+   "fiber": 0.68,
+   "proteins": 2.58,
+   "salt": 0.0
+  },
+  "fruits_veg_legumes": 0.0,
+  "usda_matches": [
+   {
+    "ingredient": "wheat flour",
+    "usda": "Wheat flour, white, all-purpose, unenriched",
+    "fdc_id": 169761,
+    "grams": 25
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 45
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 20
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 10
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-gulab-jamun",
+  "name": "Gulab Jamun",
+  "ingredients": [
+   "milk",
+   "wheat flour",
+   "sugars",
+   "butter oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 428.4,
+   "fat": 21.65,
+   "saturated_fat": 13.48,
+   "carbohydrates": 53.41,
+   "sugars": 49.54,
+   "fiber": 0.14,
+   "proteins": 7.14,
+   "salt": 0.24
+  },
+  "fruits_veg_legumes": 0.0,
+  "usda_matches": [
+   {
+    "ingredient": "milk",
+    "usda": "Milk, dry, whole, without added vitamin D",
+    "fdc_id": 173454,
+    "grams": 25
+   },
+   {
+    "ingredient": "wheat flour",
+    "usda": "Wheat flour, white, all-purpose, unenriched",
+    "fdc_id": 169761,
+    "grams": 5
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 40
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 15
+   },
+   {
+    "ingredient": "butter oil",
+    "usda": "Butter oil, anhydrous",
+    "fdc_id": 173412,
+    "grams": 15
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-ladoo",
+  "name": "Ladoo",
+  "ingredients": [
+   "chickpea flour",
+   "sugars",
+   "butter oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 533.7,
+   "fat": 32.52,
+   "saturated_fat": 18.85,
+   "carbohydrates": 53.12,
+   "sugars": 34.28,
+   "fiber": 4.32,
+   "proteins": 9.04,
+   "salt": 0.07
+  },
+  "fruits_veg_legumes": 40.0,
+  "usda_matches": [
+   {
+    "ingredient": "chickpea flour",
+    "usda": "Chickpea flour (besan)",
+    "fdc_id": 174288,
+    "grams": 40
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 30
+   },
+   {
+    "ingredient": "butter oil",
+    "usda": "Butter oil, anhydrous",
+    "fdc_id": 173412,
+    "grams": 30
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-chole-bhature",
+  "name": "Chole Bhature",
+  "ingredients": [
+   "chickpeas",
+   "onions",
+   "tomatoes",
+   "oil",
+   "wheat flour"
+  ],
+  "per_100g": {
+   "energy_kcal": 258.96,
+   "fat": 13.17,
+   "saturated_fat": 1.97,
+   "carbohydrates": 29.66,
+   "sugars": 2.42,
+   "fiber": 3.57,
+   "proteins": 5.82,
+   "salt": 0.01
+  },
+  "fruits_veg_legumes": 51.0,
+  "usda_matches": [
+   {
+    "ingredient": "chickpeas",
+    "usda": "Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt",
+    "fdc_id": 173757,
+    "grams": 35
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 8
+   },
+   {
+    "ingredient": "tomatoes",
+    "usda": "Tomatoes, red, ripe, raw, year round average",
+    "fdc_id": 170457,
+    "grams": 8
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 12
+   },
+   {
+    "ingredient": "wheat flour",
+    "usda": "Wheat flour, white, all-purpose, unenriched",
+    "fdc_id": 169761,
+    "grams": 25
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 12
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-pav-bhaji",
+  "name": "Pav Bhaji",
+  "ingredients": [
+   "vegetables",
+   "potatoes",
+   "butter",
+   "rolls",
+   "tomatoes"
+  ],
+  "per_100g": {
+   "energy_kcal": 180.89,
+   "fat": 7.9,
+   "saturated_fat": 4.21,
+   "carbohydrates": 23.37,
+   "sugars": 3.11,
+   "fiber": 2.63,
+   "proteins": 4.54,
+   "salt": 0.48
+  },
+  "fruits_veg_legumes": 64.8,
+  "usda_matches": [
+   {
+    "ingredient": "vegetables",
+    "usda": "Vegetables, mixed, frozen, cooked, boiled, drained, without salt",
+    "fdc_id": 170472,
+    "grams": 40
+   },
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 20
+   },
+   {
+    "ingredient": "butter",
+    "usda": "Butter, salted",
+    "fdc_id": 173410,
+    "grams": 8
+   },
+   {
+    "ingredient": "rolls",
+    "usda": "Rolls, dinner, plain, commercially prepared (includes brown-and-serve)",
+    "fdc_id": 172793,
+    "grams": 30
+   },
+   {
+    "ingredient": "tomatoes",
+    "usda": "Tomatoes, red, ripe, raw, year round average",
+    "fdc_id": 170457,
+    "grams": 10
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-aloo-tikki",
+  "name": "Aloo Tikki",
+  "ingredients": [
+   "potatoes",
+   "oil",
+   "peas",
+   "bread crumbs"
+  ],
+  "per_100g": {
+   "energy_kcal": 191.84,
+   "fat": 10.74,
+   "saturated_fat": 1.68,
+   "carbohydrates": 21.62,
+   "sugars": 1.59,
+   "fiber": 2.11,
+   "proteins": 2.84,
+   "salt": 0.18
+  },
+  "fruits_veg_legumes": 81.6,
+  "usda_matches": [
+   {
+    "ingredient": "potatoes",
+    "usda": "Potatoes, boiled, cooked without skin, flesh, without salt",
+    "fdc_id": 170440,
+    "grams": 70
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 10
+   },
+   {
+    "ingredient": "peas",
+    "usda": "Peas, green, frozen, cooked, boiled, drained, without salt",
+    "fdc_id": 170017,
+    "grams": 10
+   },
+   {
+    "ingredient": "bread crumbs",
+    "usda": "Bread, crumbs, dry, grated, plain",
+    "fdc_id": 174928,
+    "grams": 8
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-masala-chai",
+  "name": "Masala Chai",
+  "ingredients": [
+   "beverages",
+   "milk",
+   "sugars"
+  ],
+  "per_100g": {
+   "energy_kcal": 53.6,
+   "fat": 1.34,
+   "saturated_fat": 0.77,
+   "carbohydrates": 9.35,
+   "sugars": 9.28,
+   "fiber": 0.0,
+   "proteins": 1.3,
+   "salt": 0.05
+  },
+  "fruits_veg_legumes": 0.0,
+  "usda_matches": [
+   {
+    "ingredient": "beverages",
+    "usda": "Beverages, tea, black, brewed, prepared with tap water",
+    "fdc_id": 173227,
+    "grams": 50
+   },
+   {
+    "ingredient": "milk",
+    "usda": "Milk, whole, 3.25% milkfat, with added vitamin D",
+    "fdc_id": 171265,
+    "grams": 40
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 7
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-lassi",
+  "name": "Lassi",
+  "ingredients": [
+   "yogurt",
+   "sugars"
+  ],
+  "per_100g": {
+   "energy_kcal": 79.26,
+   "fat": 2.05,
+   "saturated_fat": 1.32,
+   "carbohydrates": 13.47,
+   "sugars": 13.45,
+   "fiber": 0.0,
+   "proteins": 2.19,
+   "salt": 0.08
+  },
+  "fruits_veg_legumes": 0.0,
+  "usda_matches": [
+   {
+    "ingredient": "yogurt",
+    "usda": "Yogurt, plain, whole milk",
+    "fdc_id": 171284,
+    "grams": 60
+   },
+   {
+    "ingredient": "water",
+    "usda": "Beverages, water, tap, drinking",
+    "fdc_id": 173647,
+    "grams": 25
+   },
+   {
+    "ingredient": "sugars",
+    "usda": "Sugars, granulated",
+    "fdc_id": 169655,
+    "grams": 10
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-roasted-makhana",
+  "name": "Roasted Makhana",
+  "ingredients": [
+   "seeds",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 373.25,
+   "fat": 9.87,
+   "saturated_fat": 1.53,
+   "carbohydrates": 58.61,
+   "sugars": 0.0,
+   "fiber": 0.0,
+   "proteins": 14.01,
+   "salt": 0.99
+  },
+  "fruits_veg_legumes": 0.0,
+  "usda_matches": [
+   {
+    "ingredient": "seeds",
+    "usda": "Seeds, lotus seeds, dried",
+    "fdc_id": 170149,
+    "grams": 90
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 8
+   },
+   {
+    "ingredient": "salt",
+    "usda": "Salt, table",
+    "fdc_id": 173468,
+    "grams": 1
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-caprese-salad",
+  "name": "Caprese Salad",
+  "ingredients": [
+   "tomatoes",
+   "cheese",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 174.71,
+   "fat": 15.06,
+   "saturated_fat": 5.4,
+   "carbohydrates": 3.12,
+   "sugars": 1.61,
+   "fiber": 0.73,
+   "proteins": 7.33,
+   "salt": 0.38
+  },
+  "fruits_veg_legumes": 61.2,
+  "usda_matches": [
+   {
+    "ingredient": "tomatoes",
+    "usda": "Tomatoes, red, ripe, raw, year round average",
+    "fdc_id": 170457,
+    "grams": 60
+   },
+   {
+    "ingredient": "cheese",
+    "usda": "Cheese, mozzarella, whole milk",
+    "fdc_id": 170845,
+    "grams": 30
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, olive, salad or cooking",
+    "fdc_id": 171413,
+    "grams": 8
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-veggie-sticks-with-ranch-dip",
+  "name": "Veggie Sticks With Ranch Dip",
+  "ingredients": [
+   "carrots",
+   "celery",
+   "salad dressing"
+  ],
+  "per_100g": {
+   "energy_kcal": 151.7,
+   "fat": 13.51,
+   "saturated_fat": 2.11,
+   "carbohydrates": 6.64,
+   "sugars": 3.71,
+   "fiber": 1.64,
+   "proteins": 0.89,
+   "salt": 0.82
+  },
+  "fruits_veg_legumes": 70.0,
+  "usda_matches": [
+   {
+    "ingredient": "carrots",
+    "usda": "Carrots, raw",
+    "fdc_id": 2709660,
+    "grams": 40
+   },
+   {
+    "ingredient": "celery",
+    "usda": "Celery, raw",
+    "fdc_id": 2709778,
+    "grams": 30
+   },
+   {
+    "ingredient": "salad dressing",
+    "usda": "Salad dressing, ranch dressing, regular",
+    "fdc_id": 173592,
+    "grams": 30
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-toast-with-peanut-butter",
+  "name": "Toast With Peanut Butter",
+  "ingredients": [
+   "bread",
+   "peanut butter"
+  ],
+  "per_100g": {
+   "energy_kcal": 422.8,
+   "fat": 22.99,
+   "saturated_fat": 4.68,
+   "carbohydrates": 39.62,
+   "sugars": 7.66,
+   "fiber": 6.5,
+   "proteins": 18.65,
+   "salt": 0.86
+  },
+  "fruits_veg_legumes": 40.0,
+  "usda_matches": [
+   {
+    "ingredient": "bread",
+    "usda": "Bread, whole-wheat, commercially prepared, toasted",
+    "fdc_id": 172689,
+    "grams": 60
+   },
+   {
+    "ingredient": "peanut butter",
+    "usda": "Peanut butter, smooth style, without salt",
+    "fdc_id": 172470,
+    "grams": 40
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-avocado-toast",
+  "name": "Avocado Toast",
+  "ingredients": [
+   "bread",
+   "avocados"
+  ],
+  "per_100g": {
+   "energy_kcal": 240.3,
+   "fat": 8.84,
+   "saturated_fat": 1.46,
+   "carbohydrates": 31.98,
+   "sugars": 3.47,
+   "fiber": 7.14,
+   "proteins": 9.85,
+   "salt": 0.78
+  },
+  "fruits_veg_legumes": 45.0,
+  "usda_matches": [
+   {
+    "ingredient": "bread",
+    "usda": "Bread, whole-wheat, commercially prepared, toasted",
+    "fdc_id": 172689,
+    "grams": 55
+   },
+   {
+    "ingredient": "avocados",
+    "usda": "Avocados, raw, all commercial varieties",
+    "fdc_id": 171705,
+    "grams": 45
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-apple-slices-with-peanut-butter",
+  "name": "Apple Slices With Peanut Butter",
+  "ingredients": [
+   "apples",
+   "peanut butter"
+  ],
+  "per_100g": {
+   "energy_kcal": 161.2,
+   "fat": 10.41,
+   "saturated_fat": 2.09,
+   "carbohydrates": 15.51,
+   "sugars": 10.41,
+   "fiber": 2.92,
+   "proteins": 4.65,
+   "salt": 0.01
+  },
+  "fruits_veg_legumes": 100.0,
+  "usda_matches": [
+   {
+    "ingredient": "apples",
+    "usda": "Apples, raw, with skin (Includes foods for USDA's Food Distribution Program)",
+    "fdc_id": 171688,
+    "grams": 80
+   },
+   {
+    "ingredient": "peanut butter",
+    "usda": "Peanut butter, smooth style, without salt",
+    "fdc_id": 172470,
+    "grams": 20
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-hummus-with-veggie-sticks",
+  "name": "Hummus With Veggie Sticks",
+  "ingredients": [
+   "hummus",
+   "carrots",
+   "celery",
+   "cucumber"
+  ],
+  "per_100g": {
+   "energy_kcal": 112.8,
+   "fat": 7.24,
+   "saturated_fat": 1.05,
+   "carbohydrates": 9.95,
+   "sugars": 2.12,
+   "fiber": 3.39,
+   "proteins": 3.54,
+   "salt": 0.52
+  },
+  "fruits_veg_legumes": 100.0,
+  "usda_matches": [
+   {
+    "ingredient": "hummus",
+    "usda": "Hummus, commercial",
+    "fdc_id": 174289,
+    "grams": 40
+   },
+   {
+    "ingredient": "carrots",
+    "usda": "Carrots, raw",
+    "fdc_id": 2709660,
+    "grams": 30
+   },
+   {
+    "ingredient": "celery",
+    "usda": "Celery, raw",
+    "fdc_id": 2709778,
+    "grams": 15
+   },
+   {
+    "ingredient": "cucumber",
+    "usda": "Cucumber, with peel, raw",
+    "fdc_id": 168409,
+    "grams": 15
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-greek-yogurt-with-berries",
+  "name": "Greek Yogurt With Berries",
+  "ingredients": [
+   "yogurt",
+   "blueberries",
+   "strawberries"
+  ],
+  "per_100g": {
+   "energy_kcal": 66.1,
+   "fat": 1.42,
+   "saturated_fat": 0.87,
+   "carbohydrates": 6.14,
+   "sugars": 4.62,
+   "fiber": 0.63,
+   "proteins": 7.17,
+   "salt": 0.06
+  },
+  "fruits_veg_legumes": 30.0,
+  "usda_matches": [
+   {
+    "ingredient": "yogurt",
+    "usda": "Yogurt, Greek, plain, lowfat",
+    "fdc_id": 170903,
+    "grams": 70
+   },
+   {
+    "ingredient": "blueberries",
+    "usda": "Blueberries, raw",
+    "fdc_id": 2709275,
+    "grams": 15
+   },
+   {
+    "ingredient": "strawberries",
+    "usda": "Strawberries, raw",
+    "fdc_id": 2709283,
+    "grams": 15
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ },
+ {
+  "id": "estimate-paneer-tikka",
+  "name": "Paneer Tikka",
+  "ingredients": [
+   "cheese",
+   "peppers",
+   "onions",
+   "yogurt",
+   "oil"
+  ],
+  "per_100g": {
+   "energy_kcal": 246.19,
+   "fat": 19.92,
+   "saturated_fat": 9.67,
+   "carbohydrates": 3.74,
+   "sugars": 2.77,
+   "fiber": 0.26,
+   "proteins": 13.06,
+   "salt": 1.32
+  },
+  "fruits_veg_legumes": 20.0,
+  "usda_matches": [
+   {
+    "ingredient": "cheese",
+    "usda": "Cheese, fresh, queso fresco",
+    "fdc_id": 172223,
+    "grams": 70
+   },
+   {
+    "ingredient": "peppers",
+    "usda": "Peppers, sweet, green, raw",
+    "fdc_id": 2709800,
+    "grams": 10
+   },
+   {
+    "ingredient": "onions",
+    "usda": "Onions, raw",
+    "fdc_id": 2709795,
+    "grams": 10
+   },
+   {
+    "ingredient": "yogurt",
+    "usda": "Yogurt, plain, whole milk",
+    "fdc_id": 171284,
+    "grams": 7
+   },
+   {
+    "ingredient": "oil",
+    "usda": "Oil, vegetable, soybean, refined",
+    "fdc_id": 172370,
+    "grams": 3
+   }
+  ],
+  "source": "Estimated from a typical ingredient mix using USDA FoodData Central values"
+ }
+]
