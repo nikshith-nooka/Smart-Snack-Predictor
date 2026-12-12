@@ -5,7 +5,7 @@ import { SunIcon, MoonIcon, CheckCircle2Icon, AlertTriangleIcon, SparklesIcon, C
 import { generateSnackSuggestions, getSnackDetails, getDashboardSuggestion, classifySnackFromImage, generatePantrySnacks, analyzeJournalEntry, predictLabel, compareSnacks, searchSnacks } from '../lib/api';
 import type { CompareInput, NutrientInput } from '../lib/api';
 import { dailyCalorieGoal, snackCalories } from '../lib/rules';
-import type { UserProfile, DietaryPreference, ActivityLevel, Goal, GeneratedSnack, SnackDetails, Mood, ImageClassificationResult, JournalEntry, Grade, Prediction } from '../types';
+import type { UserProfile, DietaryPreference, ActivityLevel, Goal, GeneratedSnack, SnackDetails, Mood, ScanResult, JournalEntry, Grade, Prediction } from '../types';
 import { ResponsiveContainer, LineChart, PieChart, Line, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 
 // Web Speech API (browser-provided, optional). Created on first use, not at import time.
@@ -109,7 +109,7 @@ const SnackCard: React.FC<{ snack: GeneratedSnack; onClick?: () => void; classNa
         </div>
         <div className="flex-1">
           <h3 className="font-bold text-base">{snack.name}</h3>
-          <p className="text-sm text-muted-foreground mt-1">{snack.reason}</p>
+          <p className="text-sm text-muted-foreground mt-1">{snack.pantryUses?.length ? `Uses your ${snack.pantryUses.join(', ')}. ` : ''}{snack.reason}</p>
           <GradePills snack={snack} />
         </div>
         {onClick && <ChevronRightIcon className="h-5 w-5 text-muted-foreground self-center" />}
@@ -136,11 +136,12 @@ const GradePills: React.FC<{ snack: GeneratedSnack }> = ({ snack }) => {
     );
 };
 
-/** Catalogue products open by barcode; pantry mixes and custom labels carry their data in router state. */
+/** Products open by barcode, recipes and foods by id; pantry pairs and custom labels carry their data in router state. */
 const useOpenSnack = () => {
     const navigate = useNavigate();
     return useCallback((snack: GeneratedSnack) => {
         if (snack.code) navigate(`/snack/${snack.code}`);
+        else if (snack.snackId) navigate(`/snack/${encodeURIComponent(snack.snackId)}`);
         else navigate(`/snack/${encodeURIComponent(snack.name)}`, { state: { snack } });
     }, [navigate]);
 };
@@ -511,17 +512,13 @@ export const SnackDetailPage = () => {
         if (!snackId || !profile) return;
         setError('');
         setImageFailed(false);
-        if (stateSnack && !stateSnack.code) {
-            // Pantry mix, custom label or a logged snack: its data travels with it, nothing to fetch.
+        if (stateSnack && !stateSnack.code && !stateSnack.snackId) {
+            // Pantry pair, custom label or a logged snack: its data travels with it, nothing to fetch.
             setDetails({ ingredients: [], instructions: [], alternatives: [], variations: [], allergyConflicts: [], ...stateSnack } as SnackDetails);
             setLoading(false);
             return;
         }
-        if (!/^\d+$/.test(snackId)) {
-            setError("We couldn't open this snack. Go back and try opening it again.");
-            setLoading(false);
-            return;
-        }
+        // A barcode, a recipe id or any snack name.
         setLoading(true);
         getSnackDetails(snackId, profile)
             .then(setDetails)
@@ -576,7 +573,14 @@ export const SnackDetailPage = () => {
                         <span className={`font-semibold ${details.classification === 'Healthy' ? 'text-green-500' : 'text-amber-500'}`}>{details.classification}</span>
                      </div>
                      <p className="text-muted-foreground mt-1">{details.reason}</p>
+                     {details.description && <p className="mt-3">{details.description}</p>}
                 </div>
+
+                {details.match && !details.match.exact && (
+                    <Card className="p-4 bg-primary/5 border-primary/20">
+                        <p className="text-sm">Closest match for "{details.match.query}": <span className="font-semibold">{details.match.name}</span>. If that's not it, try a simpler name.</p>
+                    </Card>
+                )}
                 
                 <Card className="p-4 flex justify-center bg-muted/20">
                     {details.imageUrl && !imageFailed ? (
@@ -641,6 +645,9 @@ export const SnackDetailPage = () => {
                         <h3 className="text-xl font-bold mb-3">Nutrition Facts</h3>
                         {n ? (<>
                             <p className="text-muted-foreground mb-4">Calories: <span className="font-bold text-foreground">{Math.round(n.calories)}</span> kcal per 100 g{details.servingG ? ` · serving ${fmt(details.servingG)} g` : ''}</p>
+                            {details.perServing && (
+                                <p className="text-sm text-muted-foreground -mt-2 mb-4">Per serving{details.servingSize ? ` (${details.servingSize})` : ''}: <span className="font-semibold text-foreground">{Math.round(details.perServing.calories ?? 0)} kcal</span>{details.servings ? `, makes ${details.servings} serving${details.servings === 1 ? '' : 's'}` : ''}</p>
+                            )}
                             <ResponsiveContainer width="100%" height={150}>
                                 <PieChart>
                                     <Pie data={nutritionData} cx="50%" cy="50%" outerRadius={60} dataKey="value" label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}>
@@ -906,7 +913,7 @@ export const ImageClassifierPage = () => {
     const [image, setImage] = useState<{ src: string, file: File } | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [result, setResult] = useState<ImageClassificationResult | null>(null);
+    const [result, setResult] = useState<ScanResult | null>(null);
     const [error, setError] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
     const navigate = useNavigate();
@@ -1004,7 +1011,7 @@ export const ImageClassifierPage = () => {
                  <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Upload Image</Button>
                  <Button variant="secondary" onClick={() => setShowCamera(true)}>Use Your Camera</Button>
             </div>
-            <p className="text-sm text-muted-foreground mt-2">Take a clear photo of the barcode and we'll look up the snack.</p>
+            <p className="text-sm text-muted-foreground mt-2">Take a clear photo of the snack, or of its barcode for packaged food. Photos stay with this app: no online AI service sees them.</p>
 
             <form className="flex gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); if (/^\d{4,14}$/.test(barcode.trim())) navigate(`/snack/${barcode.trim()}`); else setError('A barcode is 4 to 14 digits. Check the number and try again.'); }}>
                 <input type="text" inputMode="numeric" value={barcode} onChange={e => setBarcode(e.target.value)} placeholder="Or type the barcode, e.g. 3017620422003" className="w-full p-2 border rounded-md bg-muted" />
@@ -1022,10 +1029,27 @@ export const ImageClassifierPage = () => {
 
             {error && <ErrorDisplay message={error}/>}
             
-            {result && (
+            {result?.snack && (
                 <div className="mt-6 animate-slide-in-up">
-                    <h2 className="text-2xl font-bold mb-4">We found it</h2>
-                    <SnackCard snack={result} onClick={() => openSnack(result)}/>
+                    <h2 className="text-2xl font-bold mb-4">{result.fromBarcode ? 'We found it' : `Looks like ${result.snack.name.toLowerCase()}`}</h2>
+                    <SnackCard snack={result.snack} onClick={() => openSnack(result.snack!)}/>
+                    {result.photo && <p className="text-xs text-muted-foreground mt-3">Recognised from the photo. Nutrition is for a typical {result.snack.name.toLowerCase()}, per 100 g.</p>}
+                </div>
+            )}
+
+            {result && !result.snack && result.photo && (
+                <div className="mt-6 animate-slide-in-up">
+                    {result.photo.isFood ? (<>
+                        <h2 className="text-2xl font-bold mb-1">We're not sure what this is</h2>
+                        <p className="text-muted-foreground mb-4">Here are our best guesses. Tap the right one, or try a closer photo.</p>
+                        <div className="space-y-4">
+                            {result.photo.guesses.filter(g => g.snack).map(g => (
+                                <SnackCard key={g.label} snack={g.snack!} onClick={() => openSnack(g.snack!)} />
+                            ))}
+                        </div>
+                    </>) : (
+                        <ErrorDisplay message="We couldn't spot a snack in this photo. Try a closer shot of the food, or of its barcode." />
+                    )}
                 </div>
             )}
         </div>
@@ -1126,7 +1150,7 @@ export const PantryPage = () => {
                              <SnackCard key={i} snack={snack} onClick={() => openSnack(snack)} />
                         ))}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-3">Pairs are equal parts of each item. Grades for homemade mixes are a rough guide.{unmatched.length ? ` We didn't recognise: ${unmatched.join(', ')}.` : ''}</p>
+                    <p className="text-xs text-muted-foreground mt-3">Recipes are from USDA MyPlate Kitchen and assume you have salt, oil, water and spices. Pairs are equal parts of each item.{unmatched.length ? ` We didn't recognise: ${unmatched.join(', ')}.` : ''}</p>
                 </div>
             )}
         </div>
