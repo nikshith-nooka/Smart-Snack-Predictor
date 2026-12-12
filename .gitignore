@@ -34,3 +34,6 @@ backend/data/
 
 # Secrets
 .env
+
+# Photo recogniser weights (downloaded by backend/ml/download_vision.py)
+backend/models/siglip/
