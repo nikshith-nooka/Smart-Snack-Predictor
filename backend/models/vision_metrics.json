@@ -1,0 +1,228 @@
+{
+ "model": "google/siglip-base-patch16-224",
+ "date": "2026-12-12",
+ "food101_standard": {
+  "top1": 0.9147,
+  "top5": 0.9899,
+  "n": 25250,
+  "classes": 101
+ },
+ "food101_app_vocabulary": {
+  "covered_classes": [
+   "apple_pie",
+   "baklava",
+   "beignets",
+   "bread_pudding",
+   "breakfast_burrito",
+   "bruschetta",
+   "caesar_salad",
+   "cannoli",
+   "caprese_salad",
+   "carrot_cake",
+   "cheese_plate",
+   "cheesecake",
+   "chicken_quesadilla",
+   "chicken_wings",
+   "chocolate_cake",
+   "chocolate_mousse",
+   "churros",
+   "club_sandwich",
+   "creme_brulee",
+   "cup_cakes",
+   "deviled_eggs",
+   "donuts",
+   "dumplings",
+   "edamame",
+   "falafel",
+   "french_fries",
+   "french_toast",
+   "fried_calamari",
+   "frozen_yogurt",
+   "garlic_bread",
+   "greek_salad",
+   "grilled_cheese_sandwich",
+   "guacamole",
+   "gyoza",
+   "hamburger",
+   "hot_dog",
+   "hummus",
+   "ice_cream",
+   "macarons",
+   "nachos",
+   "omelette",
+   "onion_rings",
+   "pancakes",
+   "panna_cotta",
+   "pizza",
+   "poutine",
+   "red_velvet_cake",
+   "samosa",
+   "spring_rolls",
+   "strawberry_shortcake",
+   "sushi",
+   "tacos",
+   "takoyaki",
+   "tiramisu",
+   "waffles"
+  ],
+  "n": 13750,
+  "labels_in_app": 208,
+  "top1": 0.8999,
+  "top3": 0.9743,
+  "top5": 0.9871,
+  "unsure_threshold": 0.6,
+  "held_out_half": {
+   "n": 6873,
+   "answered": 0.8901,
+   "accuracy_when_answered": 0.9519,
+   "top3_contains_truth_when_unsure": 0.8397
+  },
+  "threshold_curve_calibration_half": [
+   {
+    "threshold": 0.05,
+    "answered": 1.0,
+    "accuracy_when_answered": 0.9
+   },
+   {
+    "threshold": 0.1,
+    "answered": 1.0,
+    "accuracy_when_answered": 0.9
+   },
+   {
+    "threshold": 0.15,
+    "answered": 0.999,
+    "accuracy_when_answered": 0.9
+   },
+   {
+    "threshold": 0.2,
+    "answered": 0.998,
+    "accuracy_when_answered": 0.901
+   },
+   {
+    "threshold": 0.25,
+    "answered": 0.994,
+    "accuracy_when_answered": 0.904
+   },
+   {
+    "threshold": 0.3,
+    "answered": 0.987,
+    "accuracy_when_answered": 0.908
+   },
+   {
+    "threshold": 0.35,
+    "answered": 0.976,
+    "accuracy_when_answered": 0.913
+   },
+   {
+    "threshold": 0.4,
+    "answered": 0.962,
+    "accuracy_when_answered": 0.92
+   },
+   {
+    "threshold": 0.45,
+    "answered": 0.946,
+    "accuracy_when_answered": 0.929
+   },
+   {
+    "threshold": 0.5,
+    "answered": 0.928,
+    "accuracy_when_answered": 0.938
+   },
+   {
+    "threshold": 0.55,
+    "answered": 0.905,
+    "accuracy_when_answered": 0.946
+   },
+   {
+    "threshold": 0.6,
+    "answered": 0.883,
+    "accuracy_when_answered": 0.954
+   },
+   {
+    "threshold": 0.65,
+    "answered": 0.858,
+    "accuracy_when_answered": 0.961
+   },
+   {
+    "threshold": 0.7,
+    "answered": 0.835,
+    "accuracy_when_answered": 0.967
+   },
+   {
+    "threshold": 0.75,
+    "answered": 0.804,
+    "accuracy_when_answered": 0.974
+   },
+   {
+    "threshold": 0.8,
+    "answered": 0.77,
+    "accuracy_when_answered": 0.98
+   },
+   {
+    "threshold": 0.85,
+    "answered": 0.726,
+    "accuracy_when_answered": 0.984
+   },
+   {
+    "threshold": 0.9,
+    "answered": 0.661,
+    "accuracy_when_answered": 0.986
+   },
+   {
+    "threshold": 0.95,
+    "answered": 0.541,
+    "accuracy_when_answered": 0.994
+   }
+  ],
+  "worst_classes": {
+   "cup_cakes": 0.676,
+   "breakfast_burrito": 0.72,
+   "chocolate_cake": 0.724,
+   "apple_pie": 0.74,
+   "ice_cream": 0.772,
+   "chocolate_mousse": 0.808,
+   "greek_salad": 0.82,
+   "cheese_plate": 0.828
+  }
+ },
+ "real_photos": {
+  "n": 40,
+  "source": "Wikimedia Commons, public-domain / CC0 files only (not redistributed)",
+  "top1": 0.875,
+  "top3": 0.95,
+  "answered": 0.9,
+  "accuracy_when_answered": 0.8889,
+  "misses": [
+   {
+    "file": "yogurt__0.jpg",
+    "truth": "yogurt",
+    "guess": "ice cream",
+    "p": 0.638
+   },
+   {
+    "file": "yogurt__1.jpg",
+    "truth": "yogurt",
+    "guess": "chocolate milk",
+    "p": 0.7
+   },
+   {
+    "file": "cookies__0.jpg",
+    "truth": "cookies",
+    "guess": "chocolate chip cookies",
+    "p": 0.526
+   },
+   {
+    "file": "cookies__1.jpg",
+    "truth": "cookies",
+    "guess": "chocolate chip cookies",
+    "p": 0.7
+   },
+   {
+    "file": "orange__1.jpg",
+    "truth": "orange",
+    "guess": "mandarin orange",
+    "p": 0.647
+   }
+  ]
+ }
+}
