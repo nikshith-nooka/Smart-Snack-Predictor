@@ -71,6 +71,8 @@ SUGGESTION_SUBGROUPS = {"Dried fruits"}
 # Open Food Facts files some of these under snack groups; they are ingredients or meals, not snacks.
 NOT_SNACK_CATEGORIES = ("salted-spreads|yeast-extract|dietary-supplements|sweeteners|food-additives|canned|frozen|flours|jams|soups|meals|yogurts"
                         "|milks|tofu|baking|cooking|breakfast-cereals|flakes|porridge|pancake|ground-almonds|almond-powder")
+# Forms of a food nobody means when they list it in a pantry ("eggs" is not dried egg).
+PROCESSED_FORMS = r"\b(?:dried|dry mix|flour|powder|dehydrated|canned|syrup|frozen|imitation|dessert|custards?|substitute|glazed|buttermilk|filled|smoked|cooked|dry|yolk)\b"
 PROCESSED_CATEGORIES = {"Sweets", "Beverages", "Baked Products", "Breakfast Cereals", "Snacks"}
 # Sold in an English-speaking market. Suggestions prefer these; search still covers every product.
 ENGLISH_MARKETS = r"en:(?:united-states|united-kingdom|ireland|australia|new-zealand|canada|india|south-africa|singapore)\b"
@@ -310,18 +312,28 @@ class Catalogue:
             return None
         cand = self.foods
         for w in words:
-            cand = cand[cand["lname"].str.contains(w, regex=False)]
+            cand = cand[cand["lname"].str.contains(rf"\b{re.escape(w)}(?:e?s)?\b")]  # "honey" must not match "honeydew"
         if cand.empty:
             return None
         segs = cand["lname"].str.split(",")
         seg = [segs.str[i].fillna("").str.strip() for i in (0, 1)]
         score = pd.Series(0.0, index=cand.index)
         for w in words:
-            score += seg[0].str.startswith(w) * 4 + seg[1].str.startswith(w) * 3
+            starts = rf"^{re.escape(w)}(?:e?s)?\b"  # whole word: "cheese" must not pick "Cheesefurter"
+            score += seg[0].str.contains(starts) * 4 + seg[1].str.contains(starts) * 3
             score += (seg[0].isin([w, w + "s"]) | seg[1].isin([w, w + "s"])) * 1
-        score += cand["lname"].str.contains(r"\braw\b|\bplain\b|\bunsalted\b|\bwhole\b") * 1
-        score -= cand["category"].isin(PROCESSED_CATEGORIES) * 3
+        # The plain food itself ("Honey", "Strawberries, raw") beats everything that merely contains the word.
+        phrase = " ".join(words)
+        exact = seg[0].isin([phrase, phrase + "s", phrase + "es"])
+        score += exact * 8
+        score += cand["lname"].str.contains(r"\braw\b|\bplain\b|\bunsalted\b|\bfresh\b") * 2
+        score -= cand["lname"].str.contains(PROCESSED_FORMS) * 3
+        score += cand["lname"].str.contains(r"\bwhole\b(?! milk)") * 1  # whole egg, not "whole milk" yogurt
+        plain_grain = seg[0].eq("cereals") & seg[1].str.contains(rf"^{re.escape(words[0])}")  # "Cereals, oats, ..." is the grain itself
+        score -= (cand["category"].isin(PROCESSED_CATEGORIES) & ~exact & ~plain_grain) * 3
         score -= cand["lname"].str.len() / 100
+        if score.max() < 1:  # only weak matches (e.g. "berries" -> a breakfast cereal): better to say we didn't recognise it
+            return None
         return cand.loc[score.idxmax()]
 
     def pantry(self, items: list[str], allergies: list[str], limit: int = 5) -> tuple[list[dict], list[str]]:
