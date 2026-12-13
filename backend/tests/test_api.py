@@ -427,3 +427,11 @@ def test_allergy_and_diet_filters_apply_to_recipes(client):
                                                         "limit": 5, "seed": seed}).json()["items"]:
             if item["kind"] == "recipe":
                 assert "peanut" not in k.recipes.loc[item["id"], "ingredients_text"]
+
+
+def test_pantry_items_match_the_plain_food(cat):
+    expect = {"honey": "honey", "eggs": "egg, whole, raw", "milk": "milk, whole", "greek yogurt": "yogurt, greek, plain",
+              "banana": "bananas, raw", "blueberries": "blueberries, raw"}
+    for item, start in expect.items():
+        assert cat.match_food(item)["name"].lower().startswith(start), item  # was honeydew, dried egg, buttermilk
+    assert cat.match_food("berries") is None  # better "not recognised" than a breakfast cereal
