@@ -13,6 +13,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 from app.catalogue import CRAVING_NUTRIENTS, CRAVINGS, NUTRIENTS, Catalogue, allergen_tags, allergy_conflicts, preference
 from app.models import NutriScoreModel, reason_text
+from app.taste import Taste
 
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
 PROCESSED = Path(__file__).resolve().parents[1] / "data" / "processed"
@@ -197,10 +198,13 @@ class Kitchen:
 
     # ---------- suggestions ----------
     def suggest(self, *, diets, allergies, goals, pantry=(), craving="", activity="", mood="", time_of_day=None,
-                limit=2, seed=0) -> pd.DataFrame:
-        """Homemade ideas: recipes fully covered by the pantry first, then the best-ranked recipes."""
+                limit=2, seed=0, taste: Taste | None = None) -> pd.DataFrame:
+        """Homemade ideas: recipes fully covered by the pantry first, then the best-ranked recipes.
+        Taste (see app.taste) leaves out recipes marked "not for me" and nudges the rank like it does for products."""
         df = self.recipes[self.recipes["kind"] == "recipe"]
         df = df[self.allowed(df, diets, allergies)]
+        if taste:
+            df = df[~df["id"].isin(taste.dismissed)]
         if "Eat Healthier" in goals:  # same rule as the catalogue: A and B only, when there are enough
             healthy = df[df["predicted_grade"].isin(["A", "B"])]
             df = healthy if len(healthy) >= limit else df
@@ -216,6 +220,8 @@ class Kitchen:
         if df.empty:
             return df.assign(uses=[])
         rank = 0.7 * df["health_score"] / 100 + 0.3 * preference(df, goals, activity, mood, time_of_day)
+        if taste:
+            rank = rank + Taste.bonus(np.array([taste.raw(n, "", "homemade") for n in df["name"]]))
         cover = self.pantry_cover(list(pantry)) if pantry else None
         uses = cover["uses"].reindex(df.index) if cover is not None else pd.Series([[]] * len(df), index=df.index)
         full = cover["covered"].reindex(df.index).fillna(False).astype(bool) if cover is not None else pd.Series(False, index=df.index)
@@ -229,7 +235,8 @@ class Kitchen:
         idx = np.random.default_rng(seed).choice(len(rest), size=k, replace=False, p=w / w.sum())
         return pd.concat([first, rest.iloc[np.sort(idx)]])
 
-    def discover(self, *, q: str = "", diets=(), allergies=(), sort: str = "best", seed: int | None = None) -> pd.DataFrame:
+    def discover(self, *, q: str = "", diets=(), allergies=(), sort: str = "best", seed: int | None = None,
+                 taste: Taste | None = None) -> pd.DataFrame:
         """Browse the recipe base with the same search, filters and sort orders as the catalogue."""
         from app.catalogue import SORTS
         df = self.recipes[self.recipes["kind"] == "recipe"]
@@ -238,6 +245,10 @@ class Kitchen:
             df = df[(df["name"].str.lower() + " " + df["ingredients_text"]).str.contains(t, regex=False)]
         if sort == "shuffle":
             return df.sample(frac=1, random_state=seed or 0)
+        if sort == "for_you" and taste:
+            df = df[~df["id"].isin(taste.dismissed)]
+            bonus = Taste.bonus(np.array([taste.raw(n, "", "homemade") for n in df["name"]]))
+            return df.assign(for_you=0.7 * df["health_score"] / 100 + bonus).sort_values(["for_you", "health_score"], ascending=False)
         col, asc = SORTS.get(sort, SORTS["best"])
         col = "health_score" if col == "listings" else col  # recipes are not sold
         return df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
@@ -264,6 +275,7 @@ class Kitchen:
                "serving_g": float(row["serving_g"]) if kind == "recipe" else None,
                "predicted_grade": row.get("predicted_grade"),
                "health_score": None if pd.isna(row.get("health_score")) else int(row["health_score"]), "official_grade": None,
+               "category": "homemade" if kind == "recipe" else None,
                "image_url": f"/api/photos/{row['photo']}" if kind == "recipe" and isinstance(row.get("photo"), str) else None}
         return out
 
