@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addHistory, applySnackToChallenges, classify, dailyCalorieGoal, emptyProfile, healthyStreakDays, labelProblem, normaliseProfile, parseList, snackCalories, splitIngredients, toggleSaved, weekId, weeklyChallenges, whyThisPick } from './rules';
+import { addHistory, addTasteEvent, applySnackToChallenges, classify, dailyCalorieGoal, emptyProfile, hasTaste, healthyStreakDays, labelProblem, normaliseProfile, parseList, snackCalories, splitIngredients, tasteSignals, toggleSaved, weekId, weeklyChallenges, whyThisPick } from './rules';
 import type { GeneratedSnack, HistoryEntry, LoggedSnack, SnackDetails } from '../types';
 
 const snack = (classification: 'Healthy' | 'Unhealthy', protein = 5): SnackDetails => ({
@@ -128,5 +128,32 @@ describe('rules', () => {
         expect(conflict.find(r => r.tone === 'warn')?.text).toBe('Lists peanut, which you avoid.');
         const noList = whyThisPick({ ...d, ingredients: [] }, { dietaryPreferences: [], allergies: [], exclusions: ['palm oil'], goals: [] });
         expect(noList.map(r => r.text)).toContain('There is no ingredient list, so we could not check it against what you avoid.');
+    });
+
+    it('turns saved, logged, opened and dismissed snacks into taste signals, honouring resets', () => {
+        const at = (iso: string) => iso;
+        const nuts = { ...snack('Healthy'), name: 'Almonds', code: '111' };
+        const recipe = { ...snack('Healthy'), name: 'Apple cake', snackId: 'apple-cake', kind: 'recipe' as const };
+        const pairing = { ...snack('Healthy'), name: 'Oats + Milk', kind: 'pairing' as const };
+        const saved = [{ snack: nuts, savedAt: at('2026-12-10T10:00:00.000Z') }, { snack: pairing, savedAt: at('2026-12-01T10:00:00.000Z') }];
+        const logged: LoggedSnack[] = [
+            { id: '1', snack: recipe, timestamp: '2026-12-12T08:00:00.000Z', mood: 'Neutral', satisfaction: 3 },
+            { id: '2', snack: recipe, timestamp: '2026-12-11T08:00:00.000Z', mood: 'Neutral', satisfaction: 3 },
+            { id: '3', snack: nuts, timestamp: '2026-11-01T08:00:00.000Z', mood: 'Neutral', satisfaction: 3 },
+        ];
+        const t = tasteSignals(saved, logged, [], [{ snack: nuts, at: '2026-12-13T00:00:00.000Z' }]);
+        expect(t).toEqual({ saved: ['111'], logged: ['apple-cake', 'apple-cake', '111'], viewed: [], dismissed: ['111'] });  // pairings have no id
+        const reset = tasteSignals(saved, logged, [], [], { saved: '2026-12-11T00:00:00.000Z', logged: '2026-12-11T12:00:00.000Z' });
+        expect(reset).toEqual({ saved: [], logged: ['apple-cake'], viewed: [], dismissed: [] });  // the snacks stay, only older signals stop counting
+        expect(hasTaste(reset)).toBe(true);
+        expect(hasTaste(tasteSignals([], [], [], []))).toBe(false);
+    });
+
+    it('keeps taste events newest first, without repeats, capped', () => {
+        let list = addTasteEvent([], { ...snack('Healthy'), name: 'A', code: '1' });
+        list = addTasteEvent(list, { ...snack('Healthy'), name: 'B', code: '2' });
+        list = addTasteEvent(list, { ...snack('Healthy'), name: 'A', code: '1' }, 2);
+        expect(list.map(x => x.snack.name)).toEqual(['A', 'B']);
+        expect(addTasteEvent(list, { ...snack('Healthy'), name: 'C', code: '3' }, 2).map(x => x.snack.name)).toEqual(['C', 'A']);
     });
 });
