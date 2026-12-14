@@ -13,7 +13,10 @@ The journey is welcome → create an account, log in or continue as a guest → 
 | Accounts | Local accounts kept in the browser: the password is hashed with PBKDF2-SHA-256 (150,000 rounds, Web Crypto) and each account's data lives in its own `localStorage` space. Download my data, log out and delete my account are in Settings. There is no password reset, and nothing is sent to a server. |
 | Home | Greeting, search, category chips, a daily homemade idea, today's calories (or an invitation to add body stats), streak and coins, your picks (each with a "Not for me" button, and a line such as "Because you saved Natural Almonds" when your own activity lifted it), rails for your favourite categories, widely sold snacks, recently suggested and saved snacks. |
 | Your taste | Learned from what you save, log, open and mark "not for me", kept per account in the browser and sent with each request (the server stores none of it). It nudges Picked for you, Ideas and Discover's "For you" order towards the categories, brands and name words you favour, and never brings back anything your diet, allergies, avoid list or goals leave out. Settings → Your taste shows what was learned and where it came from, with a reset for each signal and for all of it. Download my data includes it. |
-| Discover | Search by name, brand or ingredient, filter by category (homemade or one of 7 packaged groups), sort by grade, protein, fibre, sugar, calories, how widely sold or "For you", and optionally match your diet and avoid list. |
+| Discover | Search by name, brand or ingredient, with spelling fixes ("choclate" → chocolate), UK/US words treated alike (crisps and chips, biscuits and cookies) and "without X" or "X-free" sent through the avoid-list filter. The page says what it fixed or added. Filter by category (homemade or one of 7 packaged groups) or by a collection, sort by best match, grade, protein, fibre, sugar, calories, how widely sold or "For you" (which spreads look-alike snacks apart), and optionally match your diet and avoid list. |
+| Collections | High protein grade A, Under 100 kcal, Vegan & nut-free, Lunchbox friendly and Seasonal homemade. Each is a written rule, shown above its results. |
+| Healthier swaps | On a snack's page, and in the Log for snacks you logged: up to 3 snacks of the same kind with a strictly better grade that fit your diet and avoid list, each explained with numbers from the data, such as "Grade C vs D, 55% less salt and 20% less saturated fat per 100 g". A missing value is named, never guessed. |
+| Offline | Installable app (Chrome or Edge's install button, or the card on Home and in Settings). Saved snacks, history, the log, settings and Your taste work without a connection; the last 60 snack pages and 120 photos you opened stay viewable; Home shows the last picks it received, marked "Saved earlier, may be out of date"; a typed barcode opens a snack you viewed before. Snacks logged offline are counted in a banner and get their swap ideas when you're back online. |
 | Snack ideas | Ideas that mix homemade snacks (USDA MyPlate Kitchen recipes, the ones your pantry covers first) with packaged snacks from Open Food Facts. Diet and allergy filters plus craving, activity, mood and time-of-day rules apply to both. Everything is ranked by the Nutri-Score model. |
 | Snack detail | Takes a recipe id, a barcode or any snack name and matches it to a recipe, a USDA food or a product. If the match is not exact it says "Closest match for …". Shows the photo, grade scale, a "Why this snack" list built from the model's explanation plus your diet and avoid-list checks, ingredients, steps for recipes, nutrition per 100 g, allergens, similar snacks, and buttons to log, save or compare. |
 | Saved and history | Heart any snack to save it. Every set of ideas you are shown (Home, Ideas, Journal, Scan, Pantry) is kept in a history of the last 30. |
@@ -44,10 +47,12 @@ There is no SQL database. Storage is:
 | `frontend/src/components/StatsPage.tsx` | Charts, loaded only when opened |
 | `frontend/src/lib/accounts.ts` | Local accounts and per-account storage |
 | `frontend/src/lib/api.ts` | Client for `/api/*` |
+| `frontend/src/lib/offline.ts`, `components/Offline.tsx` | Online state, offline fallbacks (saved and recent snacks, cached pages), the offline banner, update and install prompts |
 | `frontend/src/lib/rules.ts` | Healthy rule, calorie goal, streak, weekly challenges, "Why this snack" reasons, saved and history helpers |
 | `frontend/src/contexts/AppContext.tsx` | App state, saved to `localStorage` |
 | `backend/app/main.py` | FastAPI endpoints. Serves `frontend/dist` when it has been built |
-| `backend/app/catalogue.py` | Product catalogue, display categories, the avoid-list word index, diet and allergy filters, recommender with diversity, pantry pairings |
+| `backend/app/search.py` | Search: query parsing (without X, X-free), spelling fixes, synonyms, field-weighted matching |
+| `backend/app/catalogue.py` | Product catalogue, collections, healthier swaps, display categories, the avoid-list word index, diet and allergy filters, recommender with diversity, pantry pairings |
 | `backend/app/taste.py` | Personal taste: signals → weights on categories, brands and name words, the rank bonus and the "because you…" reasons |
 | `backend/app/kitchen.py` | Recipes, typical-ingredient estimates and USDA foods: name lookup, pantry cover, homemade ideas |
 | `backend/app/models.py` | Nutri-Score and mood models, Shapley explanations, mood keyword layer |
@@ -61,9 +66,12 @@ There is no SQL database. Storage is:
 | GET | `/api/health` | Status, model version, mood labels, catalogue and whole-food counts |
 | GET | `/api/lookup?q=&diet=&allergy=` | Recipe id or any snack name → recipe, estimate, USDA food or product detail, with match quality. 404 when nothing is close |
 | GET | `/api/snacks?q=&limit=` | Search the catalogue |
-| GET | `/api/discover?q=&category=&sort=&diet=&allergy=&limit=&offset=&seed=&saved=&logged=&viewed=&dismissed=` | Browse: `category` is `homemade` or a packaged group; `sort` is `best`, `protein`, `fibre`, `less_sugar`, `fewer_calories`, `widely_sold`, `shuffle` or `for_you` (which also reads the taste signals: snack ids, up to 50 each). Returns items, total, categories and sorts |
+| GET | `/api/discover?q=&category=&collection=&month=&sort=&diet=&allergy=&limit=&offset=&seed=&saved=&logged=&viewed=&dismissed=` | Browse: `category` is `homemade` or a packaged group; `collection` is one of `/api/collections`; `sort` is `relevance` (default in the app when there is a query), `best`, `protein`, `fibre`, `less_sugar`, `fewer_calories`, `widely_sold`, `shuffle` or `for_you` (which also reads the taste signals: snack ids, up to 50 each). Returns items, total, categories, sorts, `search` (spelling fixes, synonyms, without-words) and `collection` |
+| GET | `/api/collections?month=` | The collections, each with its rule and count; the seasonal one names its season and produce |
+| GET | `/api/picks?diet=&allergy=&exclude=&goal=&pantry=&time_of_day=&limit=&seed=&saved=&logged=&viewed=&dismissed=` | Home's picks as a GET (so the browser can keep the last answer for offline use), with `generated_at` |
+| GET | `/api/swaps/{id}?diet=&allergy=` | Healthier swaps for a product, recipe or USDA food, with the numbers behind each. 404 for an unknown id |
 | GET | `/api/product-photo/{barcode}` | The product's Open Food Facts front photo, fetched once and cached on disk. 404 when there is none or Open Food Facts can't be reached (then it waits 60 s before trying again) |
-| GET | `/api/snacks/{barcode}?diet=&allergy=` | Product detail: prediction, explanation, alternatives, variations, allergy conflicts |
+| GET | `/api/snacks/{barcode}?diet=&allergy=` | Product detail: prediction, explanation, alternatives, variations, healthier swaps, allergy conflicts |
 | POST | `/api/predict` | Grade a nutrition label you type in |
 | POST | `/api/compare` | Grade 2–4 barcodes or labels and pick the best |
 | POST | `/api/recommend` | Profile plus craving, activity, mood or time of day, and optional `taste` signals → ranked homemade and packaged snacks, each with a `personal_reason` when taste lifted it |
@@ -107,6 +115,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000   # http://localhost
 - Note on `ml.build_recipes`: it always writes `dishes.parquet`. The recipe base itself (`recipes/recipes.json`) is committed; the script only rebuilds it when MyPlate pages saved by `python -m ml.download_recipes` are present (slow, about an hour, from the Internet Archive). Without them it keeps the committed recipes.
 - Without `requirements-vision.txt` or the recogniser weights the app still works. A photo then only reads barcodes.
 - Retraining is optional: `python -m ml.train_nutriscore` and `python -m ml.train_mood` take about a minute each.
+- The offline app (service worker, install prompt) exists only in a production build: 3b, or `npm run build && npm run preview` (preview proxies `/api` to `API_URL`, default `http://127.0.0.1:8000`). `npm run dev` leaves it off.
 - No environment variables are needed. `SNACK_DATA_DIR` points the API at another folder of processed parquet files (the tests use it). `SNACK_WARM_VISION=1` loads the photo recogniser in the background at startup, so the first photo scan is as quick as the rest.
 
 Tests:
@@ -150,13 +159,41 @@ Test per-class F1: A 0.863, B 0.788, C 0.872, D 0.945, E 0.986. ROC-AUC (one-vs-
 | Check | Result |
 |---|---|
 | Hard-rule violations (diet labels, keto carbs, allergy and excluded words re-checked by scanning each pick's text, Eat Healthier grades, dismissed snacks coming back) | **0** of 3,600 picks |
-| Avoid-list index vs the old full-text scan | 0 differing rows over 90 diet × avoid combinations × 243,792 products |
-| Grades of the picks | A 91.4 %, B 7.5 %, C 1.0 %, D/E under 0.1 % |
-| Answers containing a near-duplicate (same name words or same brand) | 0.14 % (packaged picks: 0.28 % with the diversity penalty, 7.5 % without) |
-| Pairs of packaged picks in the same category | 10.1 % with the diversity penalty, 42.9 % without |
-| Picks carrying a personal reason, when a taste was sent | 40 % |
-| Catalogue coverage | 666 distinct products, 1.1 % of the 62,824 English-named suggestible ones (picks come from the best-ranked end) |
-| Latency of the whole `/api/recommend` request (in process) | p50 82 ms, p95 106 ms |
+| Avoid-list index vs the old full-text scan | 0 differing rows over 90 diet × avoid combinations × the full catalogue |
+| Grades of the picks | A 94.6 %, B 4.7 %, C 0.7 %, D/E 0 % |
+| Answers containing a near-duplicate (same name words or same brand) | 0 % (packaged picks: 0 % with the diversity penalty, 6.7 % without) |
+| Pairs of packaged picks in the same category | 10.1 % with the diversity penalty, 45.5 % without |
+| Picks carrying a personal reason, when a taste was sent | 42 % |
+| Catalogue coverage | 734 distinct products, 1.0 % of the 77,064 English-named suggestible ones (picks come from the best-ranked end; snack-only products now count) |
+| Latency of the whole `/api/recommend` request (in process) | p50 82 ms, p95 106 ms on an idle machine; p50 173 ms, p95 222 ms in the final run, with other heavy jobs on the same machine |
+
+**Discover "For you" diversity** (same report, key `discover_for_you`). 40 product pages (24 snacks each) and 21 recipe pages (12 each), each with a taste built from one of the most common name words, ordered with and without the spread:
+
+| Check | Products, spread | Products, ranking only | Recipes, spread | Recipes, ranking only |
+|---|---|---|---|---|
+| Near-duplicate pairs on a page (same name words or brand) | 1.1 % | 2.2 % | 0 % | 0 % |
+| Pairs sharing any name word | 14.3 % | 39.6 % | 12.8 % | 40.3 % |
+| Neighbours sharing a name word | 2.2 % | 58.2 % | 0 % | 57.4 % |
+| Share of the page carrying the taste word | 17.3 % | 30.6 % | 7.3 % | 10.7 % |
+| Mean health score | 99.7 | 99.6 | 99.9 | 100.0 |
+
+The taste still shows (well above its share of the catalogue), but it no longer fills the page with one kind of snack. A packaged For you page takes p50 110 ms, p95 133 ms.
+
+**Search** (`python -m ml.eval_search`, queries and judging rules in [backend/ml/search_queries.json](backend/ml/search_queries.json), report in [backend/ml/reports/search_eval.json](backend/ml/reports/search_eval.json)). 30 queries: 8 with typos, 6 using the other country's word, 4 brands, 3 ingredients, 5 "without X" or "X-free" and 4 plain. A result counts as relevant when it meets the query's written rule (for example, name contains chocolate and cookie or biscuit; for "without" queries, the avoided word must not appear anywhere in its text). Before = the old search (every word as a substring of name or brand, best grade first).
+
+| Queries | Precision at 10, before | After |
+|---|---|---|
+| All 30 | 0.573 | **0.990** |
+| Typos | 0.125 | 0.975 |
+| Synonyms | 0.750 | 1.000 |
+| Brands | 1.000 | 0.975 |
+| Ingredients | 1.000 | 1.000 |
+| Without X / X-free | 0.140 | 1.000 |
+| Plain | 1.000 | 1.000 |
+
+Latency per search (in process, full catalogue, 5 runs per query): p50 7.1 ms, p95 17.8 ms, max 26 ms (the old search: p50 4.8 ms, p95 7.1 ms). The rules were written by the same person who built the search, so treat this as a regression check rather than a benchmark.
+
+**Offline app:** checked on the production build in Chrome: offline → reload → Home showed saved and recent snacks plus the last picks marked "Saved earlier", recently opened snack pages and photos opened from the cache, Discover showed the offline message, a snack logged offline was counted in the banner, a typed barcode opened a cached product (and an unknown one said it needs a connection), and back online the swap ideas for it loaded. Lighthouse 13 on the production build: Accessibility 100, Best Practices 100 (mobile and desktop); the manifest has 192 and 512 px icons plus a maskable one, and the service worker controls the page, which is what Chrome needs to offer install.
 
 **Speed** (same requests before and after, median of 5 after a warm-up, local machine, full catalogue):
 
@@ -187,8 +224,11 @@ One set of colour tokens (CSS variables) drives a light and a dark theme, follow
 - **Allergies:** a product is excluded if its allergen or trace tags match, or if its name, category tags or ingredient text contain the allergy word or its FR/DE/ES/IT/NL/PT translation. This over-excludes on purpose ("nut" also hits "coconut").
 - **Ranking:** 70 % model health score plus 30 % preferences. Post-workout or Gain Muscle favours protein. Lose Weight or evening favours lower energy density. Study/work, Stressed, Sad or Tired favours lower sugar. Morning or Tired favours fibre. The top of the ranking is sampled, so repeated requests vary.
 - **Your taste:** each saved snack counts 1, each logged one 0.8 (logging it again counts again), each opened one 0.25 and each "not for me" −1, spread over the snack's category, brand and name words. The sum goes through tanh and is scaled to at most ±0.1 of rank; one grade step is about 0.17, so a liked snack never jumps a whole grade. "Not for me" snacks are left out entirely. The reason on a card names the signal that added the most ("Because you saved …"), or "You often pick …" when two or more snacks in that category did.
-- **Diversity:** picks are drawn with odds growing as rank⁴ (as before), then each pick lowers the odds of the rest from the same brand, the same category or sharing a name word, and rules out the same snack under another barcode.
-- **Categories:** Discover's packaged groups start from the Open Food Facts sub-group, then fixed rules move clear cases: fruit purees, compotes and apple sauce go to Fruit & dried fruit; crackers, crisps, popcorn, seaweed, nori and edamame snacks filed as sweet go to Crisps & savoury unless the name has a sweet word; candy and cookies filed as savoury go to Sweets or Biscuits. Spreads, preserves and nut butters are not suggested as snacks.
+- **Diversity:** picks are drawn with odds growing as rank⁴ (as before), then each pick lowers the odds of the rest from the same brand, the same category or sharing a name word, and rules out the same snack under another barcode. Discover's "For you" order (products and recipes) keeps its ranking but reorders the first 96 so that within any 4 neighbours a snack loses ground for sharing a brand or name words with one shown just before it; it is deterministic, so paging is stable.
+- **Search:** words are matched in the name (whole word 1.0, start of a word 0.85), then the brand (0.75), then the ingredients (0.35). A word not in the catalogue is replaced by the closest common one (difflib); a rare word is also matched to a 50× more common spelling. Synonym pairs (crisps/chips, biscuits/cookies, sweets/candy, yoghurt/yogurt, flavour/flavor and a few more) count 0.95. "without X", "free from X", "no X" and "X-free" add X to the avoid list for that search; "gluten-free" uses the label. Best match ranks by 75 % text match plus 25 % health score.
+- **Healthier swaps:** same Discover category (products) or similar ingredients (recipes), strictly better grade, passing your diet and avoid list, not the same product under another name; ordered by how similar they are. The explanation lists the two biggest differences of at least 10 % per 100 g in sugar, saturated fat, salt and calories (less) or fibre and protein (more).
+- **Collections:** High protein, grade A = protein gives at least 20 % of the calories (the EU "high protein" claim) and grade A. Under 100 kcal = one pack serving under 100 kcal (only products that state a serving). Vegan & nut-free = vegan label and no peanut or tree-nut match. Lunchbox friendly = nut-free, grade A or B, serving of 50 g or less. Seasonal homemade = recipes whose main produce is in season this month (USDA SNAP-Ed seasonal produce guide; year-round produce doesn't count).
+- **Categories:** Discover's packaged groups start from the Open Food Facts sub-group, then fixed rules move clear cases: fruit purees, compotes and apple sauce go to Fruit & dried fruit; crackers, crisps, popcorn, seaweed, nori and edamame snacks filed as sweet go to Crisps & savoury unless the name has a sweet word; candy and cookies filed as savoury go to Sweets or Biscuits. Products whose only tag is "snacks" get a category from explicit name words (chocolate, candy, cookies, dried fruit, crisps, nuts, trail mix); bars, meat snacks and drinks stay out. Crisps whose name has a sweet word (caramel popcorn) count as sweets. Cravings use these categories, so a salty craving never gets animal crackers (filed by Open Food Facts under salty appetizers). Spreads, preserves, nut butters, breakfast wheat biscuits and supplement concentrates are not suggested as snacks.
 - **Homemade ideas:** up to 2 of 5 suggestions are recipes, more when your pantry fully covers them. Recipes pass the same diet, allergy and craving filters.
 - **Goals:** Eat Healthier keeps only grades A and B when enough remain. Maintain Weight is used only for the calorie estimate.
 - **Things to avoid:** ingredients you'd rather skip go through the same filter as allergies, and the "How we picked these" list names them.
@@ -220,4 +260,6 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices.
 - The first photo result after startup takes about 1.5 s while the recogniser loads, unless `SNACK_WARM_VISION=1` is set.
 - Taste is a simple weighting of categories, brands and name words, not a model trained on many people. It only knows what you did in this browser.
-- Category rules fix the clear cases; Open Food Facts still files some products oddly, and products whose only tag is "snacks" are not suggested at all.
+- Category rules fix the clear cases; Open Food Facts still files some products oddly (a protein powder can still sit in Chocolate). Snack-only products without a clear name word are still left out.
+- Search spelling fixes come from the catalogue's own words, so a typo closer to another real word is fixed to that word, and the page says so. Precision was judged by written name rules, not by people.
+- Offline mode needs the app to have been opened online once, and the install prompt only appears in browsers that offer it (Chrome, Edge, Android). Safari users add it from the share menu.
