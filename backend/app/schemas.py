@@ -47,6 +47,19 @@ class Profile(BaseModel):
         return list(dict.fromkeys(self.allergies + self.exclusions))
 
 
+# A barcode or a recipe/food id ("apple-cake", "estimate-samosa", "usda-171688").
+SnackId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z0-9][a-z0-9-]{0,59}$")]
+
+
+class TasteSignals(BaseModel):
+    """What the person did in the app, newest first, as snack ids. Kept in their browser and sent with a request;
+    the server stores none of it. Used only to reorder snacks that already pass every rule."""
+    saved: list[SnackId] = Field(default_factory=list, max_length=50)
+    logged: list[SnackId] = Field(default_factory=list, max_length=50)
+    viewed: list[SnackId] = Field(default_factory=list, max_length=50)
+    dismissed: list[SnackId] = Field(default_factory=list, max_length=50)
+
+
 class PredictRequest(BaseModel):
     name: str = Field(default="Your snack", max_length=120)
     nutrients: Nutrients
@@ -76,6 +89,7 @@ class RecommendRequest(BaseModel):
     time_of_day: Literal["morning", "afternoon", "evening"] | None = None
     limit: int = Field(default=5, ge=1, le=20)
     seed: int = Field(default=0, ge=0)
+    taste: TasteSignals = Field(default_factory=TasteSignals)
 
 
 class PantryRequest(BaseModel):
