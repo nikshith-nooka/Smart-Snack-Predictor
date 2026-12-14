@@ -1,5 +1,5 @@
 // Deterministic app rules. No model involved here: the model's output arrives from the backend.
-import type { ActivityLevel, Category, Challenge, GeneratedSnack, Grade, HistoryEntry, LoggedSnack, Mood, SavedSnack, SnackClassification, SnackDetails, UserProfile } from '../types';
+import type { ActivityLevel, Category, Challenge, GeneratedSnack, Grade, HistoryEntry, LoggedSnack, Mood, SavedSnack, SnackClassification, SnackDetails, TasteEvent, TasteResets, TasteSignals, UserProfile } from '../types';
 
 /** Nutri-Score A or B counts as "Healthy"; C, D and E as "Unhealthy". */
 export const classify = (grade: Grade | string): SnackClassification =>
@@ -120,7 +120,7 @@ export const labelProblem = (n: LabelInput): string | null => {
 };
 
 export const CATEGORIES: { id: Category; label: string }[] = [
-    { id: 'homemade', label: 'Homemade' }, { id: 'nuts', label: 'Nuts & seeds' }, { id: 'dried-fruit', label: 'Dried fruit' },
+    { id: 'homemade', label: 'Homemade' }, { id: 'nuts', label: 'Nuts & seeds' }, { id: 'dried-fruit', label: 'Fruit & dried fruit' },
     { id: 'crisps', label: 'Crisps & savoury' }, { id: 'biscuits', label: 'Biscuits & cakes' }, { id: 'chocolate', label: 'Chocolate' },
     { id: 'sweets', label: 'Sweets' }, { id: 'pastries', label: 'Pastries' },
 ];
@@ -200,3 +200,26 @@ export const whyThisPick = (d: SnackDetails, profile: Pick<UserProfile, 'dietary
     if (mood && MOOD_RULE[mood]) out.push({ tone: 'info', text: `You sounded ${mood.toLowerCase()}, so we leaned towards ${MOOD_RULE[mood]}.` });
     return out;
 };
+
+// ---------- taste ----------
+/** The id the server knows a snack by (barcode, recipe or food id); pairings and typed labels have none. */
+export const tasteId = (s: Pick<GeneratedSnack, 'code' | 'snackId'>): string | null => s.code ?? s.snackId ?? null;
+
+/** Adds a snack to a newest-first list of taste events, without repeats, keeping at most `max`. */
+export const addTasteEvent = (list: TasteEvent[], snack: GeneratedSnack, max = 50, now = new Date()): TasteEvent[] =>
+    [{ snack, at: now.toISOString() }, ...list.filter(x => snackKey(x.snack) !== snackKey(snack))].slice(0, max);
+
+/** Snack ids per signal, newest first, at most 50 each: saved and logged ones only after their last reset.
+ *  A snack logged three times counts three times (the server reads that as "often"). */
+export const tasteSignals = (saved: SavedSnack[], logged: LoggedSnack[], viewed: TasteEvent[], dismissed: TasteEvent[], resets: TasteResets = {}): TasteSignals => {
+    const after = (at: string, reset?: string) => !reset || at > reset;
+    const ids = (xs: (string | null)[]) => xs.filter((x): x is string => !!x).slice(0, 50);
+    return {
+        saved: ids(saved.filter(x => after(x.savedAt, resets.saved)).map(x => tasteId(x.snack))),
+        logged: ids(logged.filter(x => after(x.timestamp, resets.logged)).map(x => tasteId(x.snack))),
+        viewed: ids(viewed.map(x => tasteId(x.snack))),
+        dismissed: ids(dismissed.map(x => tasteId(x.snack))),
+    };
+};
+
+export const hasTaste = (t: TasteSignals) => t.saved.length + t.logged.length + t.viewed.length + t.dismissed.length > 0;
