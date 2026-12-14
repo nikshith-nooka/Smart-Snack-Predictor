@@ -96,3 +96,23 @@ export const splitIngredients = (text: string): string[] => {
 
 export const timeOfDay = (d = new Date()): 'morning' | 'afternoon' | 'evening' =>
     d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening';
+
+/** "Peanuts, milk ,, tree nuts" -> ["Peanuts", "milk", "tree nuts"]: trimmed, no blanks, no repeats (case-insensitive). */
+export const parseList = (text: string): string[] =>
+    text.split(/[,;\n]/).map(s => s.trim()).filter(Boolean)
+        .filter((s, i, all) => all.findIndex(x => x.toLowerCase() === s.toLowerCase()) === i);
+
+type LabelInput = { energy_kcal: number; fat: number; saturated_fat: number; carbohydrates: number; sugars: number;
+    proteins: number; salt: number; fiber?: number | null; fruits_veg_legumes?: number | null };
+
+/** The same checks the server makes on a typed nutrition label, worded for people; null when the label is fine. */
+export const labelProblem = (n: LabelInput): string | null => {
+    if (n.energy_kcal > 900) return 'Energy is over 900 kcal per 100 g. Check you copied kcal, not kJ.';
+    const grams: [keyof LabelInput, string][] = [['fat', 'Fat'], ['saturated_fat', 'Saturated fat'], ['carbohydrates', 'Carbohydrates'],
+        ['sugars', 'Sugars'], ['proteins', 'Protein'], ['salt', 'Salt'], ['fiber', 'Fibre'], ['fruits_veg_legumes', 'Fruit & veg']];
+    for (const [k, name] of grams) if ((n[k] ?? 0) > 100) return `${name} can't be more than 100 per 100 g.`;
+    if (n.saturated_fat > n.fat) return "Saturated fat can't be more than total fat.";
+    if (n.sugars > n.carbohydrates) return "Sugars can't be more than total carbohydrates.";
+    if (n.fat + n.carbohydrates + n.proteins + n.salt + (n.fiber ?? 0) > 105) return 'Fat, carbohydrates, protein, salt and fibre add up to more than 100 g. Use the per-100 g column.';
+    return null;
+};
