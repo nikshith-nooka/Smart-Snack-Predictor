@@ -91,6 +91,13 @@ NOT_SNACK_NAMES = re.compile(r"\b(?:mix|filling|jam|yogh?urts?|tortillas?|frozen
 GENERIC_NAME_WORDS = {"with", "and", "the", "flavor", "flavored", "flavour", "flavoured", "organic", "natural", "original",
                       "classic", "mini", "minis", "snack", "snacks", "pack", "style", "free", "light", "family", "size",
                       "made", "real", "premium", "fine", "extra", "little", "value", "brand", "from", "pure", "gluten"}
+# Discover categories -> Open Food Facts sub-groups ("homemade" is the recipe base, handled in app.kitchen).
+CATEGORIES = {"sweets": ["Sweets"], "chocolate": ["Chocolate products"], "biscuits": ["Biscuits and cakes"],
+              "pastries": ["Pastries"], "nuts": ["Nuts"], "crisps": ["Appetizers", "Salty and fatty products"],
+              "dried-fruit": ["Dried fruits"]}
+# Discover sort orders: (column, ascending). "widely_sold" = barcodes listed under the same name in Open Food Facts.
+SORTS = {"best": ("health_score", False), "protein": ("proteins", False), "fibre": ("fiber", False),
+         "less_sugar": ("sugars", True), "fewer_calories": ("energy_kcal", True), "widely_sold": ("listings", False)}
 WORKOUT = re.compile(r"workout|gym|exercise|run|training|sport|lift|cardio|swim|cycling|hike|yoga")
 FOCUS = re.compile(r"study|work|exam|focus|office|meeting|coding|reading")
 
@@ -177,6 +184,8 @@ class Catalogue:
             & ~df["categories"].str.contains(NOT_SNACK_CATEGORIES)
         self.distinct = self.df[~self.df["duplicate"] & snack.to_numpy()]
         self.distinct = self.distinct.assign(lname=self.distinct["name"].str.lower())
+        # How many barcodes carry this name: a rough "widely sold" signal (the data has no sales or scan counts).
+        self.distinct["listings"] = self.distinct["lname"].map(self.df["name"].str.lower().value_counts()).fillna(1).astype(int)
         # Category tags on more than 3 % of suggestible products (en:snacks, en:sweet-snacks, ...) say little.
         tags = self.distinct["categories"].str.split(",").explode().value_counts()
         self.common_tags = set(tags[tags > 0.03 * len(self.distinct)].index)
@@ -271,6 +280,23 @@ class Catalogue:
         w = pool["rank"].to_numpy() ** 4
         idx = np.random.default_rng(seed).choice(len(pool), size=limit, replace=False, p=w / w.sum())
         return pool.iloc[np.sort(idx)]
+
+    def discover(self, *, q: str = "", category: str = "", diets=(), allergies=(), sort: str = "best",
+                 seed: int | None = None) -> pd.DataFrame:
+        """Browse English-named snack products: search words, one category, profile filters, one sort order.
+        sort="shuffle" orders randomly by seed (daily picks); every other order breaks ties by health score."""
+        df = self.distinct[self.distinct["english"] & (self.distinct["name"].str.len() >= 4)]
+        df = df[~df["name"].str.contains(NOT_SNACK_NAMES)]
+        if category in CATEGORIES:
+            df = df[df["subgroup"].isin(CATEGORIES[category])]
+        for t in q.lower().split():
+            df = df[df["search"].str.contains(t, regex=False)]
+        df = df[self.constraint_mask(df, list(diets), list(allergies))]
+        df = df.drop_duplicates(subset="lname")
+        if sort == "shuffle":
+            return df.sample(frac=1, random_state=seed or 0)
+        col, asc = SORTS.get(sort, SORTS["best"])
+        return df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
 
     def similar(self, row: pd.Series, pool: pd.DataFrame) -> pd.DataFrame:
         """Same sub-group, ranked by `match`: 10 per shared name word ("popcorn") plus 1 per shared specific
