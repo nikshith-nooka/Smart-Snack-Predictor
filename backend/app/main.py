@@ -4,7 +4,9 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 import httpx
 import pandas as pd
@@ -16,11 +18,12 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from app.catalogue import CATEGORIES, CATEGORY_LABELS, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts, ingredients_incomplete
-from app.kitchen import RECIPES, Kitchen, tags_from_text
+from app.catalogue import (CATEGORIES, CATEGORY_LABELS, COLLECTIONS, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts,
+                           ingredients_incomplete, swap_why)
+from app.kitchen import RECIPES, Kitchen, seasonal_collection, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
-from app.schemas import (Allergy, CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest,
-                         SnackId, TasteSignals)
+from app.schemas import (Allergy, CompareRequest, Diet, Goal, Item, MoodRequest, PantryRequest, PredictRequest, Profile,
+                         RecommendRequest, SnackId, TasteSignals)
 from app.taste import Signal, Taste
 from app.vision import SNACKS, PhotoRecognizer
 
@@ -124,8 +127,17 @@ def detail(row: pd.Series, profile: Profile) -> dict:
         "allergy_conflicts": allergy_conflicts(row, allergies),
         "alternatives": [summary(r) for _, r in cat.alternatives(row, diets, allergies).iterrows()],
         "variations": [summary(r) for _, r in cat.variations(row, diets, allergies).iterrows()],
+        "swaps": product_swaps(row, diets, allergies),
         "source": "Open Food Facts",
     }
+
+
+def product_swaps(row: pd.Series, diets: list[str], allergies: list[str]) -> list[dict]:
+    """Healthier swaps (Catalogue.swaps), each with its reason in numbers from the catalogue (swap_why)."""
+    cat: Catalogue = state["cat"]
+    mine = nutrients_of(row)
+    return [{**summary(r), "kind": "product", "why": swap_why(mine, row["predicted_grade"], nutrients_of(r), r["predicted_grade"])}
+            for _, r in cat.swaps(row, diets, allergies).iterrows()]
 
 
 @app.get("/api/health")
@@ -164,30 +176,75 @@ def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([
     return detail(row, Profile(dietaryPreferences=diet, allergies=allergy))
 
 
+def collection_info(cid: str, month: int) -> dict | None:
+    if cid == "seasonal":
+        season, rule, _ = seasonal_collection(month)
+        return {"id": cid, "title": "Seasonal homemade", "rule": rule, "kind": "homemade", "season": season}
+    if cid in COLLECTIONS:
+        title, rule = COLLECTIONS[cid]
+        return {"id": cid, "title": title, "rule": rule, "kind": "packaged"}
+    return None
+
+
+@app.get("/api/collections")
+def collections(month: int = Query(0, ge=0, le=12)):
+    """Rule-based collections, each with its rule in words and how many snacks it holds (before your own filters).
+    month (1-12) picks the season for Seasonal homemade; 0 means this month on the server."""
+    cat: Catalogue = state["cat"]
+    k: Kitchen = state["kitchen"]
+    month = month or datetime.now().month
+    out = []
+    for cid in [*COLLECTIONS, "seasonal"]:
+        info = collection_info(cid, month)
+        n = len(k.discover(collection=cid, month=month)) if cid == "seasonal" else len(cat.discover(collection=cid))
+        out.append({**info, "count": n})
+    return out
+
+
 @app.get("/api/discover")
 def discover(q: str = Query("", max_length=80), category: str = Query("", max_length=20),
-             sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle|for_you)$"),
+             sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle|for_you|relevance)$"),
              diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40),
              limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0),
+             collection: str = Query("", max_length=30), month: int = Query(0, ge=0, le=12),
              saved: list[SnackId] = Query([], max_length=50), logged: list[SnackId] = Query([], max_length=50),
              viewed: list[SnackId] = Query([], max_length=50), dismissed: list[SnackId] = Query([], max_length=50)):
-    """Browse snacks: packaged products by category, or homemade recipes (category=homemade).
+    """Browse snacks: packaged products by category or collection, or homemade recipes (category=homemade).
+    q understands typos, synonyms and "without X" (see app.search); sort=relevance blends the match with the grade.
     sort=for_you also takes the person's taste signals (saved, logged, viewed, dismissed snack ids)."""
     if category and category != "homemade" and category not in CATEGORIES:
         raise HTTPException(422, "Unknown category")
+    month = month or datetime.now().month
+    info = collection_info(collection, month) if collection else None
+    if collection and info is None:
+        raise HTTPException(422, "Unknown collection")
     k: Kitchen = state["kitchen"]
     taste = taste_of(TasteSignals(saved=saved, logged=logged, viewed=viewed, dismissed=dismissed)) if sort == "for_you" else None
-    if category == "homemade":
-        df = k.discover(q=q, diets=diet, allergies=allergy, sort=sort, seed=seed, taste=taste)
+    if category == "homemade" or (info and info["kind"] == "homemade"):
+        df = k.discover(q=q, diets=diet, allergies=allergy, sort=sort, seed=seed, taste=taste, collection=collection, month=month)
         page = df.iloc[offset:offset + limit]
         items = [{**k.summary(r, "recipe"), "personal_reason": taste.reason(r["name"], "", "homemade", CATEGORY_LABELS) if taste else None}
                  for _, r in page.iterrows()]
     else:
         cat: Catalogue = state["cat"]
-        df = cat.discover(q=q, category=category, diets=diet, allergies=allergy, sort=sort, seed=seed, taste=taste)
+        df = cat.discover(q=q, category=category, diets=diet, allergies=allergy, sort=sort, seed=seed, taste=taste, collection=collection)
         items = [{**summary(r), "kind": "product", "listings": int(r["listings"]), "personal_reason": cat.reason(r, taste)}
                  for _, r in df.iloc[offset:offset + limit].iterrows()]
-    return {"items": items, "total": len(df), "categories": ["homemade", *CATEGORIES], "sorts": [*SORTS, "shuffle"]}
+    return {"items": items, "total": len(df), "categories": ["homemade", *CATEGORIES], "sorts": [*SORTS, "shuffle"],
+            "search": df.attrs.get("search"), "collection": info}
+
+
+@app.get("/api/swaps/{snack_id}")
+def swaps(snack_id: SnackId, diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40)):
+    """Healthier swaps for one snack (a barcode, recipe, estimate or USDA food id), each explained with catalogue values."""
+    k: Kitchen = state["kitchen"]
+    if (row := state["cat"].get(snack_id)) is not None:
+        return {"name": row["name"], "grade": row["predicted_grade"], "swaps": product_swaps(row, diet, allergy)}
+    for df in (k.recipes, k.foods):
+        if snack_id in df.index:
+            row = df.loc[snack_id]
+            return {"name": row["name"], "grade": row["predicted_grade"], "swaps": k.swap_cards(row, row["predicted_grade"], diet, allergy)}
+    raise HTTPException(404, "We don't know that snack.")
 
 
 @app.post("/api/taste")
@@ -263,6 +320,21 @@ def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=
                          activity=activity, mood=mood, time_of_day=time_of_day, limit=limit - len(items), seed=seed, taste=taste) \
         if limit > len(items) else pd.DataFrame()
     return items + [{**card(r), "kind": "product", "personal_reason": cat.reason(r, taste)} for _, r in rows.iterrows()]
+
+
+@app.get("/api/picks")
+def picks(diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=20),
+          exclude: list[Item] = Query([], max_length=30), goal: list[Goal] = Query([], max_length=4),
+          pantry: list[Item] = Query([], max_length=30), time_of_day: Literal["morning", "afternoon", "evening"] | None = None,
+          limit: int = Query(5, ge=1, le=20), seed: int = Query(0, ge=0),
+          saved: list[SnackId] = Query([], max_length=50), logged: list[SnackId] = Query([], max_length=50),
+          viewed: list[SnackId] = Query([], max_length=50), dismissed: list[SnackId] = Query([], max_length=50)):
+    """Today's picks for Home: the same answer as POST /api/recommend, as a GET so the browser can keep the last one
+    for offline use. generated_at lets the app say when an answer is an older, saved copy."""
+    req = RecommendRequest(profile=Profile(dietaryPreferences=diet, allergies=allergy, exclusions=exclude, goals=goal, pantryItems=pantry),
+                           time_of_day=time_of_day, limit=limit, seed=seed,
+                           taste=TasteSignals(saved=saved, logged=logged, viewed=viewed, dismissed=dismissed))
+    return {**recommend(req), "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
 @app.post("/api/recommend")
