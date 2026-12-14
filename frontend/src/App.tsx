@@ -1,101 +1,130 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, NavLink, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useUser } from './contexts/AppContext';
-import { LandingPage, OnboardingPage, DashboardPage, GeneratorPage, SnackDetailPage, LogPage, AnalyticsPage, SettingsPage, ImageClassifierPage, PantryPage, ChallengesPage, JournalPage, ComparePage, PageNotFound } from './components/AppPages';
-import { HomeIcon, SparklesIcon, BookOpenIcon, BarChartIcon, SettingsIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, ScaleIcon, IconProps } from './constants';
+import {
+  ChallengesPage, ComparePage, DiscoverPage, HistoryPage, HomePage, IdeasPage, JournalPage, LogPage, MorePage, PageNotFound,
+  PantryPage, SavedPage, ScanPage, SettingsPage, SnackDetailPage,
+} from './components/AppPages';
+import { AuthPage, SetupPage, WelcomePage } from './components/Onboarding';
+import { Loading } from './components/ui';
+import { GridIcon, HeartIcon, HomeIcon, LeafIcon, ScanIcon, SearchIcon, SettingsIcon, SparklesIcon } from './constants';
 
-const NavItem: React.FC<{ to: string; icon: React.ReactNode; label: string }> = ({ to, icon, label }) => (
-  <NavLink to={to} className={({ isActive }) => `flex flex-col items-center justify-center text-center flex-shrink-0 w-20 gap-1 p-2 rounded-md text-xs transition-colors ${isActive ? 'bg-primary/10 text-primary dark:text-primary-dark font-semibold' : 'text-muted-foreground hover:bg-accent dark:hover:bg-muted/50'}`}>
-    {icon}
-    <span>{label}</span>
-  </NavLink>
-);
+const StatsPage = lazy(() => import('./components/StatsPage'));
 
-const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const navItems = [
-    { to: "/dashboard", icon: <HomeIcon className="h-6 w-6"/>, label: "Home" },
-    { to: "/generator", icon: <SparklesIcon className="h-6 w-6"/>, label: "Generate" },
-    { to: "/scanner", icon: <CameraIcon className="h-6 w-6"/>, label: "Scan" },
-    { to: "/pantry", icon: <PackageIcon className="h-6 w-6"/>, label: "Pantry" },
-    { to: "/journal", icon: <MicIcon className="h-6 w-6"/>, label: "Journal" },
-    { to: "/compare", icon: <ScaleIcon className="h-6 w-6"/>, label: "Compare" },
-    { to: "/log", icon: <BookOpenIcon className="h-6 w-6"/>, label: "Log" },
-    { to: "/analytics", icon: <BarChartIcon className="h-6 w-6"/>, label: "Stats" },
-    { to: "/challenges", icon: <TrophyIcon className="h-6 w-6"/>, label: "Challenges" },
-    { to: "/settings", icon: <SettingsIcon className="h-6 w-6"/>, label: "Settings" },
-  ];
+const TABS = [
+  { to: '/home', label: 'Home', icon: HomeIcon },
+  { to: '/discover', label: 'Discover', icon: SearchIcon },
+  { to: '/scan', label: 'Scan', icon: ScanIcon, center: true },
+  { to: '/saved', label: 'Saved', icon: HeartIcon },
+  { to: '/more', label: 'More', icon: GridIcon },
+];
+const TOP = [
+  { to: '/home', label: 'Home' }, { to: '/discover', label: 'Discover' }, { to: '/ideas', label: 'Ideas' },
+  { to: '/saved', label: 'Saved' }, { to: '/log', label: 'Log' }, { to: '/more', label: 'More' },
+];
+const MORE_ROUTES = ['/more', '/ideas', '/journal', '/pantry', '/compare', '/log', '/history', '/stats', '/challenges', '/settings'];
 
+const MainLayout: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const inMore = MORE_ROUTES.some(r => pathname.startsWith(r));
   return (
-    <div className="bg-background text-foreground">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex fixed top-0 left-0 h-full w-24 border-r dark:border-muted flex-col items-center py-6 gap-6 bg-background overflow-y-auto">
-        <Link to="/dashboard" className="flex items-center justify-center">
-          <AppleIcon className="h-8 w-8 text-primary dark:text-primary-dark" />
-        </Link>
-        <nav className="flex flex-col gap-4">
-            {navItems.map(item => <NavItem key={item.to} {...item} />)}
-        </nav>
-      </aside>
+    <div className="min-h-dvh bg-background">
+      <a href="#main" className="sr-only z-[80] rounded-full bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
 
-      {/* Content Area */}
-      <div className="md:pl-24">
-          <main className="min-h-screen p-4 md:p-6 pb-24 md:pb-6">
-            <div className="container mx-auto max-w-4xl">
-                {children}
-            </div>
-          </main>
-      </div>
-      
-      {/* Mobile Bottom Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 border-t bg-background/95 backdrop-blur-sm dark:bg-background/80 dark:border-muted md:hidden overflow-x-auto">
-        <div className="flex h-16 items-center">
-          {navItems.map(item => <NavItem key={item.to} {...item} icon={React.cloneElement(item.icon as React.ReactElement<IconProps>, { className: 'h-5 w-5'})}/>)}
+      {/* Desktop and tablet: top pill navigation. */}
+      <header className="sticky top-0 z-40 hidden border-b border-line/60 bg-background/90 backdrop-blur md:block">
+        <div className="mx-auto flex h-[4.5rem] max-w-6xl items-center gap-4 px-6">
+          <Link to="/home" className="flex items-center gap-2 font-display text-lg font-bold text-primary">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground"><LeafIcon className="h-5 w-5" /></span>
+            <span className="hidden lg:inline">Smart Snack</span>
+          </Link>
+          <nav aria-label="Main" className="flex flex-1 items-center gap-1">
+            {TOP.map(t => (
+              <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-full px-4 py-2 text-sm font-semibold transition-colors ${isActive || (t.to === '/more' && inMore && !TOP.some(x => x.to !== '/more' && pathname.startsWith(x.to))) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-sand hover:text-foreground'}`}>{t.label}</NavLink>
+            ))}
+          </nav>
+          <NavLink to="/ideas" className="hidden items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold lg:inline-flex"><SparklesIcon className="h-4 w-4" />Get ideas</NavLink>
+          <NavLink to="/scan" className="press inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"><ScanIcon className="h-4 w-4" />Scan</NavLink>
+          <NavLink to="/settings" aria-label="Settings" className="grid h-10 w-10 place-items-center rounded-full hover:bg-sand"><SettingsIcon /></NavLink>
+        </div>
+      </header>
+
+      <main id="main" className="mx-auto max-w-6xl px-4 pb-32 pt-5 md:px-6 md:pb-16 md:pt-8">
+        <Suspense fallback={<Loading />}><Outlet /></Suspense>
+      </main>
+
+      {/* Phones: bottom tab bar with the raised scan button. */}
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line/60 bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        <div className="mx-auto grid h-[4.75rem] max-w-md grid-cols-5 items-center px-2">
+          {TABS.map(({ to, label, icon: Icon, center }) => (
+            <NavLink key={to} to={to} aria-label={center ? 'Scan a snack' : undefined}
+              className={({ isActive }) => {
+                const on = isActive || (to === '/more' && inMore);
+                return center ? 'flex justify-center' : `flex flex-col items-center gap-1 text-[0.7rem] font-semibold ${on ? 'text-primary' : 'text-muted-foreground'}`;
+              }}>
+              {({ isActive }) => center
+                ? <span className={`press -mt-7 grid h-16 w-16 place-items-center rounded-full bg-accent text-accent-foreground shadow-float ring-4 ring-background ${isActive ? 'scale-105' : ''}`}><Icon className="h-7 w-7" /></span>
+                : <><span className={`grid h-8 w-12 place-items-center rounded-full transition-colors ${isActive || (to === '/more' && inMore) ? 'bg-primary-soft' : ''}`}><Icon className={`h-5 w-5 ${to === '/saved' && isActive ? 'fill-current' : ''}`} /></span>{label}</>}
+            </NavLink>
+          ))}
         </div>
       </nav>
     </div>
   );
 };
 
-const ProtectedLayout = () => {
-    const { profile } = useUser();
-    const location = useLocation();
-
-    if (!profile) {
-        return <Navigate to="/onboarding" state={{ from: location }} replace />;
-    }
-
-    return (
-        <MainLayout>
-            <Outlet />
-        </MainLayout>
-    );
+/** Signed in (or guest) and set up: the app. Otherwise the welcome or setup screens. */
+const Protected: React.FC = () => {
+  const { session, profile } = useUser();
+  const location = useLocation();
+  if (!session) return <Navigate to="/" replace />;
+  if (!profile?.setupDone) return <Navigate to="/setup" replace state={{ from: location.pathname }} />;
+  return <MainLayout />;
 };
 
-function App() {
+const PublicOnly: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { session, profile } = useUser();
+  if (session) return <Navigate to={profile?.setupDone ? '/home' : '/setup'} replace />;
+  return children;
+};
+
+const SetupGate: React.FC = () => {
+  const { session } = useUser();
+  return session ? <SetupPage /> : <Navigate to="/" replace />;
+};
+
+export default function App() {
   return (
     <BrowserRouter>
-        <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/onboarding" element={<OnboardingPage />} />
-            
-            <Route element={<ProtectedLayout />}>
-                <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/generator" element={<GeneratorPage />} />
-                <Route path="/scanner" element={<ImageClassifierPage />} />
-                <Route path="/pantry" element={<PantryPage />} />
-                <Route path="/journal" element={<JournalPage />} />
-                <Route path="/snack/:snackId" element={<SnackDetailPage />} />
-                <Route path="/compare" element={<ComparePage />} />
-                <Route path="/log" element={<LogPage />} />
-                <Route path="/analytics" element={<AnalyticsPage />} />
-                <Route path="/challenges" element={<ChallengesPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-            </Route>
-
-            <Route path="*" element={<PageNotFound />} />
-        </Routes>
+      <Routes>
+        <Route path="/" element={<PublicOnly><WelcomePage /></PublicOnly>} />
+        <Route path="/signup" element={<PublicOnly><AuthPage mode="signup" /></PublicOnly>} />
+        <Route path="/login" element={<PublicOnly><AuthPage mode="login" /></PublicOnly>} />
+        <Route path="/setup" element={<SetupGate />} />
+        <Route element={<Protected />}>
+          <Route path="/home" element={<HomePage />} />
+          <Route path="/dashboard" element={<Navigate to="/home" replace />} />
+          <Route path="/discover" element={<DiscoverPage />} />
+          <Route path="/ideas" element={<IdeasPage />} />
+          <Route path="/generator" element={<Navigate to="/ideas" replace />} />
+          <Route path="/scan" element={<ScanPage />} />
+          <Route path="/scanner" element={<Navigate to="/scan" replace />} />
+          <Route path="/snack/:snackId" element={<SnackDetailPage />} />
+          <Route path="/saved" element={<SavedPage />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/log" element={<LogPage />} />
+          <Route path="/stats" element={<StatsPage />} />
+          <Route path="/analytics" element={<Navigate to="/stats" replace />} />
+          <Route path="/pantry" element={<PantryPage />} />
+          <Route path="/journal" element={<JournalPage />} />
+          <Route path="/compare" element={<ComparePage />} />
+          <Route path="/challenges" element={<ChallengesPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/more" element={<MorePage />} />
+          <Route path="*" element={<PageNotFound />} />
+        </Route>
+      </Routes>
     </BrowserRouter>
   );
 }
-
-export default App;
