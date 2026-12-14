@@ -1,10 +1,13 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 Diet = Literal["None", "Vegetarian", "Vegan", "Gluten-Free", "Keto"]
 Goal = Literal["Lose Weight", "Maintain Weight", "Gain Muscle", "Eat Healthier"]
 Mood = Literal["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Calm"]
+# One allergy or pantry item ("peanuts", "greek yogurt"). Bounded so a request cannot ship a huge regex.
+Allergy = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+Item = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class Nutrients(BaseModel):
@@ -32,9 +35,9 @@ class Nutrients(BaseModel):
 
 class Profile(BaseModel):
     dietaryPreferences: list[Diet] = Field(default_factory=list, max_length=5)
-    allergies: list[str] = Field(default_factory=list, max_length=20)
+    allergies: list[Allergy] = Field(default_factory=list, max_length=20)
     goals: list[Goal] = Field(default_factory=list, max_length=4)
-    pantryItems: list[str] = Field(default_factory=list, max_length=30)
+    pantryItems: list[Item] = Field(default_factory=list, max_length=30)
 
 
 class PredictRequest(BaseModel):
@@ -69,7 +72,7 @@ class RecommendRequest(BaseModel):
 
 
 class PantryRequest(BaseModel):
-    items: list[str] = Field(min_length=1, max_length=30)
+    items: list[Item] = Field(min_length=1, max_length=30)
     profile: Profile = Field(default_factory=Profile)
 
 
