@@ -179,3 +179,56 @@ def test_profile_inputs_are_bounded(client):
     assert client.post("/api/recommend", json={"profile": {"allergies": ["x" * 41]}}).status_code == 422
     assert client.post("/api/pantry", json={"items": ["y" * 61]}).status_code == 422
     assert client.get("/api/lookup", params={"q": "apple", "allergy": "z" * 41}).status_code == 422
+
+
+# ---------- discover, exclusions, product photos ----------
+
+def test_discover_filters_sorts_and_pages(client, cat):
+    body = client.get("/api/discover", params={"sort": "less_sugar", "limit": 10}).json()
+    sugars = [i["nutrients"]["sugars"] for i in body["items"]]
+    assert sugars == sorted(sugars) and body["total"] >= len(body["items"]) == 10
+    nuts = client.get("/api/discover", params={"category": "nuts"}).json()["items"]
+    assert nuts and all(i["subgroup"] == "Nuts" for i in nuts)
+    page2 = client.get("/api/discover", params={"sort": "less_sugar", "limit": 10, "offset": 10}).json()["items"]
+    assert not {i["code"] for i in page2} & {i["code"] for i in body["items"]}
+    widely = client.get("/api/discover", params={"sort": "widely_sold"}).json()["items"]
+    assert [i["listings"] for i in widely] == sorted((i["listings"] for i in widely), reverse=True)
+    home = client.get("/api/discover", params={"category": "homemade", "q": "banana"}).json()["items"]
+    assert home and all(i["kind"] == "recipe" and "banana" in client.get("/api/lookup", params={"q": i["id"]}).text.lower() for i in home)
+    vegan = client.get("/api/discover", params={"diet": "Vegan"}).json()["items"]
+    assert all(cat.get(i["code"])["vegan"] for i in vegan)
+    assert client.get("/api/discover", params={"category": "pizza"}).status_code == 422
+    assert client.get("/api/discover", params={"sort": "price"}).status_code == 422
+
+
+def test_ingredient_exclusions_filter_suggestions_and_discover(client, cat):
+    word = "chocolate"
+    assert any(word in item_text(client, cat, i) for s in range(4) for i in recommend(client, {}, s, craving="chocolate")["items"])
+    for seed in range(4):
+        body = recommend(client, {"exclusions": [word]}, seed, craving="chocolate")
+        assert all(word not in item_text(client, cat, i) for i in body["items"])
+    assert f"Leaving out anything listing: {word}" in body["rules_applied"]
+    found = client.get("/api/discover", params={"allergy": word, "limit": 48}).json()["items"]
+    assert all(word not in cat.get(i["code"])["allergy_text"] for i in found)
+
+
+def test_product_photo_is_fetched_once_and_cached(client, cat, monkeypatch, tmp_path):
+    import httpx
+    from app import main
+    code = cat.df[cat.df["image_url"].str.startswith(main.PHOTO_HOST)].index[0]
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
+    monkeypatch.setattr(main, "PHOTO_CACHE", tmp_path)
+    monkeypatch.setattr(main.httpx, "get", fake_get)
+    summary = client.get(f"/api/snacks/{code}").json()
+    assert summary["image_url"] == f"/api/product-photo/{code}"
+    for _ in range(2):
+        r = client.get(summary["image_url"])
+        assert r.status_code == 200 and r.content == b"\xff\xd8jpeg"
+    assert calls == [cat.get(code)["image_url"]]
+    no_photo = cat.df[cat.df["image_url"] == ""].index
+    if len(no_photo):
+        assert client.get(f"/api/product-photo/{no_photo[0]}").status_code == 404
