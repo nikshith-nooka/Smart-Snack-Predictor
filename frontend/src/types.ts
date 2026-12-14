@@ -4,7 +4,7 @@ export type Goal = "Lose Weight" | "Maintain Weight" | "Gain Muscle" | "Eat Heal
 export type Mood = "Happy" | "Stressed" | "Tired" | "Neutral" | "Sad" | "Energetic" | "Calm";
 /** Discover categories, as the backend names them. */
 export type Category = "homemade" | "sweets" | "chocolate" | "biscuits" | "pastries" | "nuts" | "crisps" | "dried-fruit";
-export type SortOrder = "best" | "protein" | "fibre" | "less_sugar" | "fewer_calories" | "widely_sold" | "for_you";
+export type SortOrder = "best" | "protein" | "fibre" | "less_sugar" | "fewer_calories" | "widely_sold" | "for_you" | "relevance";
 export type Budget = "low" | "medium" | "high";
 
 export interface Challenge {
@@ -116,6 +116,40 @@ export interface Nutrition {
   fruitsVegLegumes?: number | null; // %
 }
 
+/** Why a swap is healthier, in the catalogue's own numbers per 100 g. Missing values are named, never guessed. */
+export interface SwapWhy {
+  grade: Grade;
+  vsGrade: Grade;
+  /** "Grade B vs D, 40% less sugar per 100 g" */
+  text: string;
+  facts: { nutrient: string; label: string; unit: string; this: number; swap: number; change: number; text: string }[];
+  missing: { nutrient: string; label: string; on: 'this' | 'swap' | 'both' }[];
+}
+
+export interface Swap {
+  snack: GeneratedSnack;
+  why: SwapWhy;
+}
+
+/** A rule-based collection; `rule` is shown word for word. */
+export interface Collection {
+  id: string;
+  title: string;
+  rule: string;
+  kind: 'packaged' | 'homemade';
+  count?: number;
+  season?: string;
+}
+
+/** What the search understood: typo fixes, synonyms used, things left out. */
+export interface SearchNotes {
+  terms: string[];
+  corrected: Record<string, string>;
+  synonyms: Record<string, string[]>;
+  without: string[];
+  diets: string[];
+}
+
 export interface SnackDetails extends GeneratedSnack {
   ingredients: string[];
   instructions: string[];
@@ -135,6 +169,8 @@ export interface SnackDetails extends GeneratedSnack {
   servingSize?: string;
   perServing?: Partial<Nutrition>;
   description?: string;
+  /** Healthier swaps in the same category, each with its reason. */
+  swaps?: Swap[];
 }
 
 export interface LoggedSnack {
@@ -143,6 +179,8 @@ export interface LoggedSnack {
   timestamp: string;
   mood: Mood;
   satisfaction: number; // 1-5
+  /** Logged while offline: kept on this device like every entry; its swap ideas load once the app is back online. */
+  offline?: boolean;
 }
 
 export interface JournalEntry {
