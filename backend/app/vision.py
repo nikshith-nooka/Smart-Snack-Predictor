@@ -4,6 +4,8 @@ a fixed list of snack and food names. Nothing leaves the machine. See MODEL_CARD
 The weights are not in git (0.8 GB); `python -m ml.download_vision` fetches them. Without them the
 app still runs and the scanner reads barcodes only.
 """
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -97,7 +99,17 @@ class PhotoRecognizer:
         torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
         self.model = SiglipModel.from_pretrained(weights).eval()
         self.processor = AutoProcessor.from_pretrained(weights)
-        self.text = self.text_embeddings(LABELS)
+        # The label embeddings take ~6 s to compute and only change with the labels or prompts: kept next to the weights.
+        key = hashlib.sha256(json.dumps([TEMPLATES, LABELS]).encode()).hexdigest()[:16]
+        cache = weights / f"text_embeddings_{key}.npy"
+        if cache.exists():
+            self.text = np.load(cache)
+        else:
+            self.text = self.text_embeddings(LABELS)
+            try:
+                np.save(cache, self.text)
+            except OSError:  # read-only weights folder: compute again next time
+                pass
         self.scale = float(self.model.logit_scale.exp().detach())
 
     def text_embeddings(self, labels: list[str]) -> np.ndarray:
