@@ -1,21 +1,22 @@
 """Smart Snack Predictor API. Run: uvicorn app.main:app  (from backend/)"""
 import io
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pandas as pd
 import zxingcpp
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi import Path as Path_
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from app.catalogue import NUTRIENTS, Catalogue, allergy_conflicts, ingredients_incomplete
-from app.kitchen import RECIPES, Kitchen
+from app.catalogue import NUTRIENTS, PROCESSED, Catalogue, allergy_conflicts, ingredients_incomplete
+from app.kitchen import RECIPES, Kitchen, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
-from app.schemas import CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
+from app.schemas import Allergy, CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
 from app.vision import SNACKS, PhotoRecognizer
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -25,9 +26,11 @@ state: dict = {}
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # SNACK_DATA_DIR points at another processed-data folder (the tests' small fixture catalogue, a container volume).
+    data = Path(os.environ.get("SNACK_DATA_DIR") or PROCESSED)
     model = NutriScoreModel()
-    cat = Catalogue(model)
-    state.update(model=model, mood=MoodModel(), cat=cat, kitchen=Kitchen(model, cat))
+    cat = Catalogue(model, data)
+    state.update(model=model, mood=MoodModel(), cat=cat, kitchen=Kitchen(model, cat, processed=data))
     yield
     state.clear()
 
@@ -95,7 +98,7 @@ def health():
 
 @app.get("/api/lookup")
 def lookup(q: str = Query(min_length=2, max_length=120), diet: list[Diet] = Query([], max_length=5),
-           allergy: list[str] = Query([], max_length=20)):
+           allergy: list[Allergy] = Query([], max_length=20)):
     """Any snack by name (or recipe id): recipes, then the catalogue, then USDA foods."""
     k: Kitchen = state["kitchen"]
     hit = k.resolve(q)
@@ -115,7 +118,7 @@ def search(q: str = Query(min_length=2, max_length=80), limit: int = Query(20, g
 
 @app.get("/api/snacks/{code}")
 def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([], max_length=5),
-            allergy: list[str] = Query([], max_length=20)):
+            allergy: list[Allergy] = Query([], max_length=20)):
     row = state["cat"].get(code)
     if row is None:
         raise HTTPException(404, f"We don't have a product with barcode {code} yet.")
@@ -176,20 +179,37 @@ def recommend(req: RecommendRequest):
     }
 
 
+def conflicts(row: pd.Series, kind: str, allergies: list[str]) -> list[str]:
+    """Allergy words this snack hits (same rules as the detail page), for result cards."""
+    if not allergies:
+        return []
+    if kind == "product":
+        return allergy_conflicts(row, allergies)
+    if kind == "food":
+        return allergy_conflicts({"allergens": tags_from_text(row["name"]), "traces": "", "ingredients": row["name"],
+                                  "name": row["name"], "categories": ""}, allergies)
+    return allergy_conflicts({"allergens": row["allergens"], "traces": "", "ingredients": row["ingredients_text"],
+                              "name": row["name"], "categories": ""}, allergies)
+
+
 @app.post("/api/scan")
-async def scan(image: UploadFile = File(...)):
-    """Barcode first (product lookup); otherwise the on-device photo recogniser names the snack."""
+async def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_length=20)):
+    """Barcode first (product lookup); otherwise the on-device photo recogniser names the snack.
+    Every card carries allergy_conflicts for the allergies sent with the photo."""
     data = await image.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "That photo is too large. Please use one under 8 MB.")
     try:
         img = Image.open(io.BytesIO(data))
         img.load()
+    except Image.DecompressionBombError:
+        raise HTTPException(413, "That photo has too many pixels. Please use a smaller one.")
     except (UnidentifiedImageError, OSError):
         raise HTTPException(415, "We couldn't open that file. Please choose a photo.")
     codes = list(dict.fromkeys(r.text for r in zxingcpp.read_barcodes(img) if r.text.isdigit()))
     cat: Catalogue = state["cat"]
-    products = [card(cat.get(c)) for c in codes if cat.get(c) is not None]
+    products = [{**card(cat.get(c)), "allergy_conflicts": conflicts(cat.get(c), "product", allergy)}
+                for c in codes if cat.get(c) is not None]
     if products:
         return {"barcodes": codes, "products": products, "recognition": None, "snack": None}
     rec = recogniser()
@@ -207,7 +227,7 @@ async def scan(image: UploadFile = File(...)):
             return None
         row, kind = hit["row"], hit["kind"]
         c = {**card(row), "kind": "product"} if kind == "product" else k.card(row, kind)
-        return {**c, "name": label.capitalize(), "matched_name": row["name"]}
+        return {**c, "name": label.capitalize(), "matched_name": row["name"], "allergy_conflicts": conflicts(row, kind, allergy)}
 
     guesses = [{**g, "snack": snack_for(g["label"]) if g["label"] in SNACKS else None} for g in r["guesses"]]
     return {"barcodes": codes, "products": [], "recognition": {**r, "guesses": guesses},
