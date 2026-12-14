@@ -1,5 +1,5 @@
-// Deterministic app rules that replaced Gemini calls or fixed audit bugs. No model involved here.
-import type { ActivityLevel, Challenge, Grade, LoggedSnack, SnackClassification, SnackDetails, UserProfile } from '../types';
+// Deterministic app rules. No model involved here: the model's output arrives from the backend.
+import type { ActivityLevel, Category, Challenge, GeneratedSnack, Grade, HistoryEntry, LoggedSnack, Mood, SavedSnack, SnackClassification, SnackDetails, UserProfile } from '../types';
 
 /** Nutri-Score A or B counts as "Healthy"; C, D and E as "Unhealthy". */
 export const classify = (grade: Grade | string): SnackClassification =>
@@ -10,8 +10,10 @@ const ACTIVITY_FACTOR: Record<ActivityLevel, number> = {
 };
 
 /** Mifflin-St Jeor with the male/female constants averaged (the profile has no sex field),
- *  times the activity factor, -500 kcal to lose weight, +300 to gain muscle; rounded to 50. */
-export const dailyCalorieGoal = (p: Pick<UserProfile, 'age' | 'height' | 'weight' | 'activityLevel' | 'goals'>): number => {
+ *  times the activity factor, -500 kcal to lose weight, +300 to gain muscle; rounded to 50.
+ *  Null when age, height or weight is missing (they are optional). */
+export const dailyCalorieGoal = (p: Pick<UserProfile, 'age' | 'height' | 'weight' | 'activityLevel' | 'goals'>): number | null => {
+    if (!p.age || !p.height || !p.weight) return null;
     const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age - 78;
     let kcal = bmr * (ACTIVITY_FACTOR[p.activityLevel] ?? 1.55);
     if (p.goals.includes('Lose Weight')) kcal -= 500;
@@ -115,4 +117,86 @@ export const labelProblem = (n: LabelInput): string | null => {
     if (n.sugars > n.carbohydrates) return "Sugars can't be more than total carbohydrates.";
     if (n.fat + n.carbohydrates + n.proteins + n.salt + (n.fiber ?? 0) > 105) return 'Fat, carbohydrates, protein, salt and fibre add up to more than 100 g. Use the per-100 g column.';
     return null;
+};
+
+export const CATEGORIES: { id: Category; label: string }[] = [
+    { id: 'homemade', label: 'Homemade' }, { id: 'nuts', label: 'Nuts & seeds' }, { id: 'dried-fruit', label: 'Dried fruit' },
+    { id: 'crisps', label: 'Crisps & savoury' }, { id: 'biscuits', label: 'Biscuits & cakes' }, { id: 'chocolate', label: 'Chocolate' },
+    { id: 'sweets', label: 'Sweets' }, { id: 'pastries', label: 'Pastries' },
+];
+export const categoryLabel = (c: string) => CATEGORIES.find(x => x.id === c)?.label ?? c;
+
+/** Allergy choices offered in onboarding and settings; each maps to an allergen the backend knows. */
+export const ALLERGY_CHOICES = ['Peanuts', 'Tree nuts', 'Milk', 'Eggs', 'Gluten', 'Soy', 'Sesame', 'Fish', 'Shellfish'];
+
+export const emptyProfile = (name = ''): UserProfile => ({
+    name, age: null, height: null, weight: null, activityLevel: 'Moderately Active',
+    dietaryPreferences: [], allergies: [], exclusions: [], goals: [], favouriteCategories: [], budget: null,
+    pantryItems: [], setupDone: false,
+});
+
+/** Fills fields added since a profile was saved. Profiles from before onboarding existed count as set up. */
+export const normaliseProfile = (raw: Partial<UserProfile> | null | undefined): UserProfile | null => {
+    if (!raw) return null;
+    const legacy = raw.setupDone === undefined;
+    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null);
+    return {
+        ...emptyProfile(), ...raw,
+        age: num(raw.age), height: num(raw.height), weight: num(raw.weight),
+        dietaryPreferences: (raw.dietaryPreferences ?? []).filter(d => d !== 'None'),
+        exclusions: raw.exclusions ?? [], favouriteCategories: raw.favouriteCategories ?? [], budget: raw.budget ?? null,
+        pantryItems: raw.pantryItems ?? [], setupDone: legacy ? true : !!raw.setupDone,
+    };
+};
+
+/** Newest first, at most `max` entries; a batch identical to the newest one is not added twice. */
+export const addHistory = (history: HistoryEntry[], entry: HistoryEntry, max = 30): HistoryEntry[] => {
+    const names = (e: HistoryEntry) => e.items.map(i => i.name).join('|');
+    if (history[0] && history[0].source === entry.source && names(history[0]) === names(entry)) return history;
+    return [entry, ...history].slice(0, max);
+};
+
+/** Same snack = same barcode, or same recipe/food id, or (for pairings and labels) same name. */
+export const snackKey = (s: Pick<GeneratedSnack, 'code' | 'snackId' | 'name'>) => s.code ?? s.snackId ?? `name:${s.name}`;
+
+export const toggleSaved = (saved: SavedSnack[], snack: GeneratedSnack, now = new Date()): SavedSnack[] =>
+    saved.some(x => snackKey(x.snack) === snackKey(snack))
+        ? saved.filter(x => snackKey(x.snack) !== snackKey(snack))
+        : [{ snack, savedAt: now.toISOString() }, ...saved];
+
+const PLAIN: Record<string, string> = { energy_kcal: 'calories', carbohydrates: 'carbs', sugars: 'sugar', fruits_veg_legumes: 'fruit & veg', saturated_fat: 'saturated fat', proteins: 'protein', fiber: 'fibre' };
+const MOOD_RULE: Partial<Record<Mood, string>> = {
+    Stressed: 'lower sugar', Sad: 'lower sugar', Tired: 'lower sugar and more fibre',
+};
+
+export interface Reason { tone: 'good' | 'warn' | 'info'; text: string }
+
+/** "Why this pick", built only from what the backend returned (the grade model's factors, the label's
+ *  diet ticks, the allergy check) and the person's own profile. Nothing here is guessed. */
+export const whyThisPick = (d: SnackDetails, profile: Pick<UserProfile, 'dietaryPreferences' | 'allergies' | 'exclusions' | 'goals'>, mood?: Mood): Reason[] => {
+    const out: Reason[] = [];
+    if (d.prediction) {
+        const g = d.prediction.grade;
+        out.push({ tone: g <= 'B' ? 'good' : g === 'C' ? 'info' : 'warn', text: `Health grade ${g} from its nutrition per 100 g (A is best).` });
+        for (const e of d.prediction.explanation.filter(e => e.direction !== 'neutral' && e.level && e.level !== 'medium').slice(0, 3)) {
+            out.push({ tone: e.direction === 'better' ? 'good' : 'warn', text: `${e.level === 'high' ? 'High' : 'Low'} in ${PLAIN[e.feature] ?? e.label.toLowerCase()}: ${e.direction === 'better' ? 'helps' : 'lowers'} the grade.` });
+        }
+    }
+    const avoid = [...profile.allergies, ...profile.exclusions];
+    if (d.allergyConflicts.length) {
+        out.push({ tone: 'warn', text: `Lists ${d.allergyConflicts.join(', ')}, which you avoid.` });
+    } else if (avoid.length) {
+        out.push(d.ingredients.length
+            ? { tone: 'good', text: `Nothing you avoid (${avoid.join(', ')}) found in its ingredients. Always check the pack.` }
+            : { tone: 'info', text: 'There is no ingredient list, so we could not check it against what you avoid.' });
+    }
+    const ticks: Record<string, keyof NonNullable<SnackDetails['diet']>> = { Vegan: 'vegan', Vegetarian: 'vegetarian', 'Gluten-Free': 'gluten_free' };
+    for (const diet of profile.dietaryPreferences) {
+        if (diet === 'Keto') out.push(d.nutrition.carbs <= 10 ? { tone: 'good', text: `Fits keto: ${Math.round(d.nutrition.carbs * 10) / 10} g carbs per 100 g.` } : { tone: 'warn', text: `Not keto: ${Math.round(d.nutrition.carbs)} g carbs per 100 g.` });
+        else if (ticks[diet] && d.diet) out.push(d.diet[ticks[diet]] ? { tone: 'good', text: `${diet}${d.kind === 'product' ? ' on the label' : ' by its ingredients'}.` } : { tone: 'warn', text: `Not marked ${diet.toLowerCase()}.` });
+    }
+    if (profile.goals.includes('Gain Muscle') && d.nutrition.protein >= 10) out.push({ tone: 'good', text: `${Math.round(d.nutrition.protein)} g protein per 100 g, for your muscle goal.` });
+    if (profile.goals.includes('Lose Weight') && d.nutrition.calories <= 200) out.push({ tone: 'good', text: `${Math.round(d.nutrition.calories)} kcal per 100 g, a lighter choice for your weight goal.` });
+    if (mood && MOOD_RULE[mood]) out.push({ tone: 'info', text: `You sounded ${mood.toLowerCase()}, so we leaned towards ${MOOD_RULE[mood]}.` });
+    return out;
 };
