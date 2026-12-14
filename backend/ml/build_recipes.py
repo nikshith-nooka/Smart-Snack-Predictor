@@ -469,7 +469,10 @@ def main() -> None:
             "usda_matches": w["matches"],
         })
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "recipes.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
+    if out:
+        (OUT / "recipes.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
+    else:  # no MyPlate pages downloaded (fresh clone): keep the committed recipe base instead of wiping it
+        print("no recipe pages found; kept the existing recipes/recipes.json")
     e = np.abs(errors)
     print(json.dumps(counts))
     if len(e):
