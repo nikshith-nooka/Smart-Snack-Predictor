@@ -37,3 +37,6 @@ backend/data/
 
 # Photo recogniser weights (downloaded by backend/ml/download_vision.py)
 backend/models/siglip/
+
+# Archify working files
+.archify/
