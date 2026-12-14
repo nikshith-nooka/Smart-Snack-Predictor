@@ -1,0 +1,782 @@
+{
+  "queries": 30,
+  "precision_at_10": {
+    "before": 0.573,
+    "after": 0.99
+  },
+  "by_type": {
+    "typo": {
+      "queries": 8,
+      "p10_before": 0.125,
+      "p10_after": 0.975
+    },
+    "synonym": {
+      "queries": 6,
+      "p10_before": 0.75,
+      "p10_after": 1.0
+    },
+    "brand": {
+      "queries": 4,
+      "p10_before": 1.0,
+      "p10_after": 0.975
+    },
+    "ingredient": {
+      "queries": 3,
+      "p10_before": 1.0,
+      "p10_after": 1.0
+    },
+    "without": {
+      "queries": 5,
+      "p10_before": 0.14,
+      "p10_after": 1.0
+    },
+    "plain": {
+      "queries": 4,
+      "p10_before": 1.0,
+      "p10_after": 1.0
+    }
+  },
+  "latency_ms": {
+    "before": {
+      "p50": 4.8,
+      "p95": 7.1
+    },
+    "after": {
+      "p50": 7.1,
+      "p95": 17.8,
+      "max": 26.1
+    }
+  },
+  "per_query": [
+    {
+      "q": "choclate",
+      "type": "typo",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 11,
+      "results_after": 15755,
+      "understood": {
+        "corrected": {
+          "choclate": "chocolate"
+        },
+        "synonyms": {},
+        "terms": [
+          "choclate"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Hogh protein muffin double chocolate",
+        "Inbar, Chocolate Bar, Chocolate Fudge",
+        "Raw protein flap jack chocolate brownie"
+      ]
+    },
+    {
+      "q": "almnds",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 4398,
+      "understood": {
+        "corrected": {
+          "almnds": "almonds"
+        },
+        "synonyms": {},
+        "terms": [
+          "almnds"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Whole Almonds",
+        "Natural Almonds",
+        "Premium Almonds"
+      ]
+    },
+    {
+      "q": "pretzles",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 906,
+      "understood": {
+        "corrected": {
+          "pretzles": "pretzels"
+        },
+        "synonyms": {},
+        "terms": [
+          "pretzles"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Petite Pretzels",
+        "Organics Pretzels Sticks",
+        "Classic wheels pretzels"
+      ]
+    },
+    {
+      "q": "popcron",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 963,
+      "understood": {
+        "corrected": {
+          "popcron": "popcorn"
+        },
+        "synonyms": {},
+        "terms": [
+          "popcron"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Yellow Popcorn",
+        "Popcorn Kernels",
+        "White popcorn, white"
+      ]
+    },
+    {
+      "q": "cinamon",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 3146,
+      "understood": {
+        "corrected": {
+          "cinamon": "cinnamon"
+        },
+        "synonyms": {},
+        "terms": [
+          "cinamon"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Boka apple and cinnamon",
+        "Sweet cinnamon waves",
+        "Kroger Apple Cinnamon Applesauce Pouch"
+      ]
+    },
+    {
+      "q": "crakers",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 9,
+      "results_after": 2370,
+      "understood": {
+        "corrected": {
+          "crakers": "crackers"
+        },
+        "synonyms": {},
+        "terms": [
+          "crakers"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Classic Soda Crackers",
+        "Matzos: Flame Baked Crackers",
+        "Toasted sesame water crisp crackers"
+      ]
+    },
+    {
+      "q": "rasins",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 1,
+      "results_after": 1660,
+      "understood": {
+        "corrected": {
+          "rasins": "raisins"
+        },
+        "synonyms": {},
+        "terms": [
+          "rasins"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Crunchy Raisins",
+        "Raisins Mini Snacks",
+        "Back to the roots, breakfast toppers, raisins, sunflower seeds & buckwheat"
+      ]
+    },
+    {
+      "q": "pistachos",
+      "type": "typo",
+      "p10_before": 0.0,
+      "p10_after": 0.8,
+      "results_before": 2,
+      "results_after": 477,
+      "understood": {
+        "corrected": {
+          "pistachos": "pistachios"
+        },
+        "synonyms": {},
+        "terms": [
+          "pistachos"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Pistachos Unsalted",
+        "Wonderful Roasted and Salted Pistachos",
+        "Pistachios Natural Raw"
+      ]
+    },
+    {
+      "q": "crisps",
+      "type": "synonym",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 939,
+      "results_after": 6520,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "crisps": [
+            "chips"
+          ]
+        },
+        "terms": [
+          "crisps"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Crisps sriracha",
+        "Fuji Apple Crisps",
+        "Protein Crisps Paprika"
+      ]
+    },
+    {
+      "q": "potato crisps",
+      "type": "synonym",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 179,
+      "results_after": 2783,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "crisps": [
+            "chips"
+          ]
+        },
+        "terms": [
+          "potato",
+          "crisps"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Crisp & thins jalapeno cheddar potato and wheat chips",
+        "healthy choice straight cut potato chips cooked in canola oil",
+        "Mature cheddar & caramelised red onion baked potato crisps"
+      ]
+    },
+    {
+      "q": "cookies",
+      "type": "synonym",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 4505,
+      "results_after": 5234,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "cookies": [
+            "biscuits"
+          ]
+        },
+        "terms": [
+          "cookies"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Crunchy 4 Breakfast Biscuits",
+        "Animalitos Animal Cookies",
+        "Gourmet raisin cookies"
+      ]
+    },
+    {
+      "q": "biscuits",
+      "type": "synonym",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 570,
+      "results_after": 5234,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "biscuits": [
+            "cookies"
+          ]
+        },
+        "terms": [
+          "biscuits"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Crunchy 4 Breakfast Biscuits",
+        "Sugar Free Fibre Biscuits",
+        "Banting chocolate biscuits"
+      ]
+    },
+    {
+      "q": "sweets",
+      "type": "synonym",
+      "p10_before": 0.5,
+      "p10_after": 1.0,
+      "results_before": 190,
+      "results_after": 4940,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "sweets": [
+            "candy",
+            "candies"
+          ]
+        },
+        "terms": [
+          "sweets"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "SMART SWEETS",
+        "Smart Sweets peach rings",
+        "Sweets reds"
+      ]
+    },
+    {
+      "q": "yoghurt raisins",
+      "type": "synonym",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 95,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "yoghurt": [
+            "yogurt"
+          ]
+        },
+        "terms": [
+          "yoghurt",
+          "raisins"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Fruit harvest raw almonds, cranberries, yogurt raisins, raw pepitas & raisins trail mix",
+        "Peeled apples with yogurt raisins & cheddar crackers",
+        "Peeled apple slices, cheddar cheese crackers, yogurt raisins, lunch kitz"
+      ]
+    },
+    {
+      "q": "kind",
+      "type": "brand",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 168,
+      "results_after": 173,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "kind"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Kind Cranberry Almond With Almonds",
+        "Kind blueberry almond",
+        "KIND Breakfast Blueberry Almond"
+      ]
+    },
+    {
+      "q": "blue diamond",
+      "type": "brand",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 53,
+      "results_after": 56,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "blue",
+          "diamond"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Blue diamond almonds, almonds, roasted coffee flavoed",
+        "Blue diamond almonds, nut-thins, almond crackers",
+        "Blue diamond nutthins sriracha flavored almond"
+      ]
+    },
+    {
+      "q": "nature valley",
+      "type": "brand",
+      "p10_before": 1.0,
+      "p10_after": 0.9,
+      "results_before": 120,
+      "results_after": 120,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "nature",
+          "valley"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Nature Valley, Biscuits, Lemon Poppy Seed, Lemon Poppy Seed",
+        "Nature Valley Honey Biscuits",
+        "Nature Valley Savory Nut Crunch Everything Bagel"
+      ]
+    },
+    {
+      "q": "clif",
+      "type": "brand",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 50,
+      "results_after": 48,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "clif"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Clif Minis Chocolate Chip Snack-Size Energy Bar",
+        "Clif blueberry crisp bars",
+        "Clif kid zbar chocolate chip"
+      ]
+    },
+    {
+      "q": "dates",
+      "type": "ingredient",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 93,
+      "results_after": 529,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "dates"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Unsweetened Medjool Dates",
+        "Hand-filled Medjool Dates Selection",
+        "Organic Soft Dried Dates"
+      ]
+    },
+    {
+      "q": "chia",
+      "type": "ingredient",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 83,
+      "results_after": 410,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "chia"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Almond Matcha & Chia Bar",
+        "Chia seeds & fruit organic superfood",
+        "Beetroot flavoured chickpea crackers with quinoa, nigella and chia seeds"
+      ]
+    },
+    {
+      "q": "quinoa",
+      "type": "ingredient",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 115,
+      "results_after": 499,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "quinoa"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Barbecue protein quinoa wave chips",
+        "Quinoa Puffs cheeky chicken flavour",
+        "Suzie's, Thin Cakes Puffed Crackers, Buckwheat, Quinoa & Flax"
+      ]
+    },
+    {
+      "q": "chips without palm oil",
+      "type": "without",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 5568,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "chips": [
+            "crisps"
+          ]
+        },
+        "terms": [
+          "chips"
+        ],
+        "without": [
+          "palm oil"
+        ],
+        "diets": []
+      },
+      "top3_after": [
+        "Pita-ahh chips",
+        "Pea Chips Wasabi Mayo",
+        "Barbecue protein quinoa wave chips"
+      ]
+    },
+    {
+      "q": "cookies without milk",
+      "type": "without",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 1803,
+      "understood": {
+        "corrected": {},
+        "synonyms": {
+          "cookies": [
+            "biscuits"
+          ]
+        },
+        "terms": [
+          "cookies"
+        ],
+        "without": [
+          "milk"
+        ],
+        "diets": []
+      },
+      "top3_after": [
+        "Organic breakfast biscuits",
+        "Animalitos Animal Cookies",
+        "Digestives the light one cookies"
+      ]
+    },
+    {
+      "q": "nut-free granola",
+      "type": "without",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 124,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "granola"
+        ],
+        "without": [
+          "nut"
+        ],
+        "diets": []
+      },
+      "top3_after": [
+        "Chewy, granola bars",
+        "Big Green Tomato, Granola!!, Chocolate Espresso",
+        "Laura's, Cinnamon Raisin Granola"
+      ]
+    },
+    {
+      "q": "crackers without sesame",
+      "type": "without",
+      "p10_before": 0.0,
+      "p10_after": 1.0,
+      "results_before": 0,
+      "results_after": 1979,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "crackers"
+        ],
+        "without": [
+          "sesame"
+        ],
+        "diets": []
+      },
+      "top3_after": [
+        "Classic Soda Crackers",
+        "Matzos: Flame Baked Crackers",
+        "Suzie's, Thin Cakes Puffed Crackers, Buckwheat, Quinoa & Flax"
+      ]
+    },
+    {
+      "q": "gluten free crackers",
+      "type": "without",
+      "p10_before": 0.7,
+      "p10_after": 1.0,
+      "results_before": 43,
+      "results_after": 224,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "crackers"
+        ],
+        "without": [],
+        "diets": [
+          "Gluten-Free"
+        ]
+      },
+      "top3_after": [
+        "Flackers Organic Flax Seed Crackers - Cinnamon & Currants",
+        "Organic Multigrain Crackers",
+        "Beetroot flavoured chickpea crackers with quinoa, nigella and chia seeds"
+      ]
+    },
+    {
+      "q": "dark chocolate almonds",
+      "type": "plain",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 165,
+      "results_after": 780,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "dark",
+          "chocolate",
+          "almonds"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Vukoo, chocolate bar, organic dark chocolate, almonds & organic coconut",
+        "Organic Almonds Nuggets In Dark Chocolate With Super Seeds",
+        "Torn & glasser, dark chocolate almonds"
+      ]
+    },
+    {
+      "q": "sea salt popcorn",
+      "type": "plain",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 62,
+      "results_after": 302,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "sea",
+          "salt",
+          "popcorn"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Naturals light classic butter sea salt microwave popcorn",
+        "Sea salt popcorn",
+        "Popcorn Sea Salt"
+      ]
+    },
+    {
+      "q": "honey roasted peanuts",
+      "type": "plain",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 114,
+      "results_after": 279,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "honey",
+          "roasted",
+          "peanuts"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Dry Roasted Peanuts Honey Roasted",
+        "Trader joe's, honey roasted cocoa & chili peanuts & almonds with roasted salted pecans, sweet, hot & savory",
+        "Speedy choice, peanuts, honey roasted"
+      ]
+    },
+    {
+      "q": "rice cakes",
+      "type": "plain",
+      "p10_before": 1.0,
+      "p10_after": 1.0,
+      "results_before": 48,
+      "results_after": 98,
+      "understood": {
+        "corrected": {},
+        "synonyms": {},
+        "terms": [
+          "rice",
+          "cakes"
+        ],
+        "without": [],
+        "diets": []
+      },
+      "top3_after": [
+        "Brown rice cakes",
+        "Organic Rice Cakes Mini",
+        "Multigrain rice cakes, multigrain"
+      ]
+    }
+  ]
+}
