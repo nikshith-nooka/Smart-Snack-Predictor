@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { Challenge, GeneratedSnack, HistoryEntry, JournalEntry, LoggedSnack, SavedSnack, SnackDetails, TasteEvent, TasteResets, TasteSignals, UserProfile } from '../types';
 import { createAccount, dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, logIn, migrateLegacy, setSession, type DataKey } from '../lib/accounts';
 import { addHistory, addTasteEvent, applySnackToChallenges, emptyProfile, healthyStreakDays, normaliseProfile, snackKey, tasteId, tasteSignals, toggleSaved, weekId, weeklyChallenges } from '../lib/rules';
+import { markSynced } from '../lib/offline';
 
 // ---------- theme (per device) ----------
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -37,6 +38,8 @@ type UserContextType = {
   updateProfile: (patch: Partial<UserProfile>) => void;
   logSnack: (snack: SnackDetails, mood: LoggedSnack['mood'], satisfaction: number) => void;
   removeLog: (id: string) => void;
+  /** Clears the "logged offline" mark once the entries' swap ideas have loaded. */
+  markLogsSynced: (ids: string[]) => void;
   updatePantry: (items: string[]) => void;
   addJournalEntry: (entry: JournalEntry) => void;
   fetchChallenges: () => void;
@@ -164,12 +167,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logSnack = (snack: SnackDetails, mood: LoggedSnack['mood'], satisfaction: number) => {
     const now = new Date().toISOString();
-    update('loggedSnacks', l => [{ id: `${now}-${Math.random().toString(36).slice(2, 7)}`, snack, timestamp: now, mood, satisfaction }, ...l]);
+    // The log lives on this device whether or not there is a connection; "offline" only means its swap ideas wait.
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+    update('loggedSnacks', l => [{ id: `${now}-${Math.random().toString(36).slice(2, 7)}`, snack, timestamp: now, mood, satisfaction, ...(offline ? { offline } : {}) }, ...l]);
     const result = applySnackToChallenges(data.challenges, snack);
     persist('challenges', result.challenges);
     update('snackCoins', c => c + result.coins + (snack.classification === 'Healthy' ? 10 : 0));
   };
   const removeLog = (id: string) => update('loggedSnacks', l => l.filter(x => x.id !== id));
+  const markLogsSynced = useCallback((ids: string[]) => update('loggedSnacks', l => markSynced(l, ids)), [update]);
   const updatePantry = (items: string[]) => updateProfile({ pantryItems: items });
   const addJournalEntry = (entry: JournalEntry) => update('journalEntries', j => [entry, ...j]);
 
@@ -211,7 +217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         session, profile: data.profile, loggedSnacks: data.loggedSnacks, snackCoins: data.snackCoins, streak,
         challenges: data.challenges, journalEntries: data.journalEntries, saved: data.saved, history: data.history,
         signUp, logInWith, continueAsGuest, logOut, deleteMyData, downloadMyData, setProfile, updateProfile,
-        logSnack, removeLog, updatePantry, addJournalEntry, fetchChallenges, toggleSave, isSaved, recordHistory, clearHistory,
+        logSnack, removeLog, markLogsSynced, updatePantry, addJournalEntry, fetchChallenges, toggleSave, isSaved, recordHistory, clearHistory,
         dismissed: data.dismissed, viewed: data.viewed, tasteResets: data.tasteResets, taste, dismiss, undismiss, recordView, resetTaste,
       }}>
         {children}
