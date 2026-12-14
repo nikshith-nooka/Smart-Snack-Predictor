@@ -10,101 +10,208 @@
     "answers": 720,
     "items": 3600,
     "grades": {
-      "A": 0.914,
-      "B": 0.075,
-      "C": 0.01,
+      "A": 0.946,
+      "B": 0.047,
+      "C": 0.007,
       "D": 0.0,
       "E": 0.0
     },
-    "near_duplicate_pair_rate": 0.0001,
-    "answers_with_a_near_duplicate": 0.0014,
-    "same_category_pair_rate": 0.1333,
-    "distinct_products": 666,
-    "catalogue_coverage": 0.0106,
-    "with_personal_reason": 0.201,
+    "near_duplicate_pair_rate": 0.0,
+    "answers_with_a_near_duplicate": 0.0,
+    "same_category_pair_rate": 0.131,
+    "distinct_products": 734,
+    "catalogue_coverage": 0.0095,
+    "with_personal_reason": 0.21,
     "latency_ms": {
-      "p50": 81.8,
-      "p95": 105.6,
-      "max": 378.7
+      "p50": 173.1,
+      "p95": 222.4,
+      "max": 334.0
     }
   },
   "without_taste": {
     "answers": 360,
     "items": 1800,
     "grades": {
-      "A": 0.918,
-      "B": 0.074,
+      "A": 0.952,
+      "B": 0.041,
       "C": 0.007,
-      "D": 0.001,
+      "D": 0.0,
       "E": 0.0
     },
-    "near_duplicate_pair_rate": 0.0003,
-    "answers_with_a_near_duplicate": 0.0028,
+    "near_duplicate_pair_rate": 0.0,
+    "answers_with_a_near_duplicate": 0.0,
     "same_category_pair_rate": 0.1303,
-    "distinct_products": 461,
-    "catalogue_coverage": 0.0073,
+    "distinct_products": 513,
+    "catalogue_coverage": 0.0067,
     "with_personal_reason": 0.0,
     "latency_ms": {
-      "p50": 76.5,
-      "p95": 100.1,
-      "max": 378.7
+      "p50": 162.0,
+      "p95": 204.5,
+      "max": 327.2
     }
   },
   "with_taste": {
     "answers": 360,
     "items": 1800,
     "grades": {
-      "A": 0.911,
-      "B": 0.076,
-      "C": 0.013,
+      "A": 0.939,
+      "B": 0.053,
+      "C": 0.008,
       "D": 0.0,
       "E": 0.0
     },
     "near_duplicate_pair_rate": 0.0,
     "answers_with_a_near_duplicate": 0.0,
-    "same_category_pair_rate": 0.1364,
-    "distinct_products": 511,
-    "catalogue_coverage": 0.0081,
-    "with_personal_reason": 0.402,
+    "same_category_pair_rate": 0.1317,
+    "distinct_products": 541,
+    "catalogue_coverage": 0.007,
+    "with_personal_reason": 0.419,
     "latency_ms": {
-      "p50": 87.5,
-      "p95": 108.1,
-      "max": 271.8
+      "p50": 184.4,
+      "p95": 235.9,
+      "max": 334.0
     }
   },
   "products_with_diversity": {
     "answers": 360,
     "items": 1080,
     "grades": {
-      "A": 0.869,
-      "B": 0.119,
-      "C": 0.012,
-      "D": 0.001,
+      "A": 0.928,
+      "B": 0.061,
+      "C": 0.011,
+      "D": 0.0,
       "E": 0.0
     },
-    "near_duplicate_pair_rate": 0.0009,
-    "answers_with_a_near_duplicate": 0.0028,
+    "near_duplicate_pair_rate": 0.0,
+    "answers_with_a_near_duplicate": 0.0,
     "same_category_pair_rate": 0.1009,
-    "distinct_products": 461,
-    "catalogue_coverage": 0.0073,
+    "distinct_products": 513,
+    "catalogue_coverage": 0.0067,
     "with_personal_reason": 0.0
   },
   "products_without_diversity": {
     "answers": 360,
     "items": 1080,
     "grades": {
-      "A": 0.856,
-      "B": 0.125,
-      "C": 0.019,
-      "D": 0.001,
+      "A": 0.916,
+      "B": 0.072,
+      "C": 0.012,
+      "D": 0.0,
       "E": 0.0
     },
-    "near_duplicate_pair_rate": 0.025,
-    "answers_with_a_near_duplicate": 0.075,
-    "same_category_pair_rate": 0.4287,
-    "distinct_products": 500,
-    "catalogue_coverage": 0.008,
+    "near_duplicate_pair_rate": 0.0241,
+    "answers_with_a_near_duplicate": 0.0667,
+    "same_category_pair_rate": 0.4546,
+    "distinct_products": 540,
+    "catalogue_coverage": 0.007,
     "with_personal_reason": 0.0
   },
-  "pickable_english_products": 62824
+  "pickable_english_products": 77064,
+  "discover_for_you": {
+    "packaged": {
+      "taste_words": [
+        "chocolate",
+        "cookie",
+        "chip",
+        "milk",
+        "candy",
+        "cracker",
+        "dark",
+        "potato",
+        "cake",
+        "peanut",
+        "almond",
+        "caramel",
+        "roasted",
+        "salt",
+        "fruit",
+        "salted",
+        "pretzel",
+        "cashew",
+        "sour",
+        "cream",
+        "butter",
+        "crisp",
+        "apple",
+        "cheese",
+        "white",
+        "nuts",
+        "sweet",
+        "strawberry",
+        "baked",
+        "sugar",
+        "honey",
+        "creme",
+        "trail",
+        "bars",
+        "popcorn",
+        "cinnamon",
+        "cheddar",
+        "lemon",
+        "vanilla",
+        "covered"
+      ],
+      "with_spread": {
+        "pages": 40,
+        "near_duplicate_pair_rate": 0.0105,
+        "shared_word_pair_rate": 0.1427,
+        "neighbours_sharing_a_word": 0.0217,
+        "page_share_with_taste_word": 0.173,
+        "mean_health_score": 99.7
+      },
+      "without_spread": {
+        "pages": 40,
+        "near_duplicate_pair_rate": 0.0224,
+        "shared_word_pair_rate": 0.396,
+        "neighbours_sharing_a_word": 0.5815,
+        "page_share_with_taste_word": 0.306,
+        "mean_health_score": 99.6
+      },
+      "latency_ms": {
+        "p50": 109.8,
+        "p95": 132.7
+      }
+    },
+    "homemade": {
+      "taste_words": [
+        "salad",
+        "fruit",
+        "apple",
+        "banana",
+        "salsa",
+        "yogurt",
+        "muffin",
+        "peanut",
+        "pancake",
+        "smoothie",
+        "butter",
+        "bread",
+        "bean",
+        "raisin",
+        "pumpkin",
+        "cookie",
+        "breakfast",
+        "berry",
+        "pops",
+        "pudding",
+        "vegetable"
+      ],
+      "with_spread": {
+        "pages": 21,
+        "near_duplicate_pair_rate": 0.0,
+        "shared_word_pair_rate": 0.128,
+        "neighbours_sharing_a_word": 0.0,
+        "page_share_with_taste_word": 0.073,
+        "mean_health_score": 99.9
+      },
+      "without_spread": {
+        "pages": 21,
+        "near_duplicate_pair_rate": 0.0,
+        "shared_word_pair_rate": 0.4029,
+        "neighbours_sharing_a_word": 0.5735,
+        "page_share_with_taste_word": 0.107,
+        "mean_health_score": 100.0
+      }
+    }
+  }
 }
