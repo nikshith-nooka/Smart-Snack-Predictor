@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySnackToChallenges, classify, dailyCalorieGoal, healthyStreakDays, snackCalories, splitIngredients, weekId, weeklyChallenges } from './rules';
+import { applySnackToChallenges, classify, dailyCalorieGoal, healthyStreakDays, labelProblem, parseList, snackCalories, splitIngredients, weekId, weeklyChallenges } from './rules';
 import type { LoggedSnack, SnackDetails } from '../types';
 
 const snack = (classification: 'Healthy' | 'Unhealthy', protein = 5): SnackDetails => ({
@@ -59,5 +59,20 @@ describe('rules', () => {
 
     it('splits ingredients on top-level commas only', () => {
         expect(splitIngredients('Sugar, chocolate (cocoa, sugar), _milk_ powder.')).toEqual(['Sugar', 'chocolate (cocoa, sugar)', 'milk powder']);
+    });
+
+    it('parses a typed list without eating the separator', () => {
+        expect(parseList('Peanuts, Milk')).toEqual(['Peanuts', 'Milk']);
+        expect(parseList('Peanuts, ')).toEqual(['Peanuts']);
+        expect(parseList(' tree nuts ;; milk, MILK\nsoy')).toEqual(['tree nuts', 'milk', 'soy']);
+    });
+
+    it('catches impossible labels before they reach the server', () => {
+        const ok = { energy_kcal: 520, fat: 30, saturated_fat: 12, carbohydrates: 55, sugars: 40, proteins: 6, salt: 0.3, fiber: 2 };
+        expect(labelProblem(ok)).toBeNull();
+        expect(labelProblem({ ...ok, saturated_fat: 40 })).toMatch(/Saturated fat/);
+        expect(labelProblem({ ...ok, sugars: 60 })).toMatch(/Sugars/);
+        expect(labelProblem({ ...ok, energy_kcal: 2000 })).toMatch(/kJ/);
+        expect(labelProblem({ ...ok, fat: 60, carbohydrates: 60 })).toMatch(/add up/);
     });
 });
