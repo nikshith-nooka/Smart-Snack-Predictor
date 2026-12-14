@@ -17,7 +17,7 @@ NUTRIENTS = list(NUTRIENT_LABELS)
 
 # Free-text allergy -> Open Food Facts allergen tags (EU 14 major allergens).
 ALLERGEN_TAGS = {
-    "peanut": ["en:peanuts"], "nut": ["en:nuts", "en:peanuts"], "almond": ["en:nuts"], "cashew": ["en:nuts"],
+    "peanut": ["en:peanuts"], "tree nut": ["en:nuts"], "nut": ["en:nuts", "en:peanuts"], "almond": ["en:nuts"], "cashew": ["en:nuts"],
     "hazelnut": ["en:nuts"], "walnut": ["en:nuts"], "pistachio": ["en:nuts"], "pecan": ["en:nuts"],
     "milk": ["en:milk"], "dairy": ["en:milk"], "lactose": ["en:milk"], "cheese": ["en:milk"],
     "gluten": ["en:gluten"], "wheat": ["en:gluten"], "barley": ["en:gluten"], "rye": ["en:gluten"], "oat": ["en:gluten"],
@@ -35,7 +35,8 @@ ALLERGEN_WORDS = {
                 "mandel", "haselnuss", "walnuss", "almendra", "avellana", "nuez", "mandorl", "nocciol", "noce", "amandel",
                 "hazelno", "walno", "amêndoa", "avelã", "pistach"],
     "en:milk": ["milk", "lait", "milch", "leche", "latte", "melk", "leite", "lactose", "butter", "beurre", "cream", "crème",
-                "sahne", "nata", "panna", "whey", "lactos", "fromage", "käse", "queso", "formaggio", "kaas", "queijo"],
+                "sahne", "nata", "panna", "whey", "lactos", "fromage", "käse", "queso", "formaggio", "kaas", "queijo",
+                "cheese", "yogurt", "yoghurt", "ghee", "paneer"],
     "en:gluten": ["wheat", "gluten", "blé", "weizen", "trigo", "frumento", "tarwe", "barley", "orge", "gerste", "cebada",
                   "orzo", "rye", "seigle", "roggen", "centeno", "segale", "spelt", "épeautre", "dinkel"],
     "en:soybeans": ["soy", "soja", "soia"],
@@ -102,8 +103,13 @@ def allergen_tags(allergies: list[str]) -> tuple[set[str], list[str]]:
     tags, words = set(), []
     for a in allergies:
         word = a.strip().lower().rstrip("s")
-        # Keys match at a word start: "peanut" must not pull in "nut" (tree nuts), nor "hazelnut" peanuts.
-        hit = {t for k, ts in ALLERGEN_TAGS.items() if re.search(rf"\b{k}", word) for t in ts}
+        # Keys match at a word start, longest first, and a matched key is used up: "peanut" must not pull in
+        # "nut" (tree nuts), "hazelnut" must not pull in peanuts, and "tree nuts" means tree nuts only.
+        hit, rest = set(), word
+        for k in sorted(ALLERGEN_TAGS, key=len, reverse=True):
+            if re.search(rf"\b{k}", rest):
+                hit |= set(ALLERGEN_TAGS[k])
+                rest = re.sub(rf"\b{k}\w*", " ", rest)
         tags |= hit
         words.append(word)
         words += [w for t in hit for w in ALLERGEN_WORDS.get(t, [])]
@@ -220,6 +226,8 @@ class Catalogue:
             rules.append("Preferring higher protein (activity / goal)")
         if "Lose Weight" in goals:
             rules.append("Preferring lower energy density (goal)")
+        if "Eat Healthier" in goals:
+            rules.append("Only health grades A and B (goal)")
         if FOCUS.search(activity.lower()) or mood in {"Stressed", "Sad", "Tired"}:
             rules.append("Preferring lower sugar (activity / mood)")
         if time_of_day == "morning":
@@ -235,6 +243,9 @@ class Catalogue:
         df = self.distinct[self.constraint_mask(self.distinct, diets, allergies)]
         df = df[df["name"].str.len() >= 4]  # a product called just "Bar" is no use as a suggestion
         df = df[~df["name"].str.contains(NOT_SNACK_NAMES)]
+        if "Eat Healthier" in goals:  # only A and B grades, unless that leaves too few to choose from
+            healthy = df[df["predicted_grade"].isin(["A", "B"])]
+            df = healthy if len(healthy) >= limit else df
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
         free_words = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
