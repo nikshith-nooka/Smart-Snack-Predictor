@@ -43,9 +43,12 @@ describe('local accounts', () => {
     expect(out.account).toEqual({ name: 'Sam', email: 'sam@example.com', createdAt: a.createdAt });
     expect(JSON.stringify(out)).not.toContain(a.hash);
     expect(out.saved).toEqual([{ snack: { name: 'Apple' } }]);
+    kv.setItem(dataKey(a.id, 'dismissed'), JSON.stringify([{ snack: { name: 'Pear sauce', code: '1' }, at: 'x' }]));
+    expect(exportData(kv, a.id)).toMatchObject({ dismissed: [{ snack: { name: 'Pear sauce' } }], viewed: null, tasteResets: null });  // taste is part of "Download my data"
     deleteAccountData(kv, a.id);
     expect(listAccounts(kv).map(x => x.id)).toEqual([b.id]);
     expect(kv.getItem(dataKey(a.id, 'saved'))).toBeNull();
+    expect(kv.getItem(dataKey(a.id, 'dismissed'))).toBeNull();
     expect(kv.getItem(dataKey(b.id, 'saved'))).toBe('[]');
   });
 
