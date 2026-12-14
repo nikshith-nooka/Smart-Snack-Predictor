@@ -229,6 +229,19 @@ class Kitchen:
         idx = np.random.default_rng(seed).choice(len(rest), size=k, replace=False, p=w / w.sum())
         return pd.concat([first, rest.iloc[np.sort(idx)]])
 
+    def discover(self, *, q: str = "", diets=(), allergies=(), sort: str = "best", seed: int | None = None) -> pd.DataFrame:
+        """Browse the recipe base with the same search, filters and sort orders as the catalogue."""
+        from app.catalogue import SORTS
+        df = self.recipes[self.recipes["kind"] == "recipe"]
+        df = df[self.allowed(df, list(diets), list(allergies))]
+        for t in q.lower().split():
+            df = df[(df["name"].str.lower() + " " + df["ingredients_text"]).str.contains(t, regex=False)]
+        if sort == "shuffle":
+            return df.sample(frac=1, random_state=seed or 0)
+        col, asc = SORTS.get(sort, SORTS["best"])
+        col = "health_score" if col == "listings" else col  # recipes are not sold
+        return df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
+
     def related(self, name: str, score: int, healthier: bool, diets, allergies, exclude: str = "", limit: int = 3) -> pd.DataFrame:
         """Recipes close in name: better-graded ones as alternatives, at-least-as-good ones as variations."""
         df = self.recipes[(self.recipes["kind"] == "recipe") & (self.recipes["id"] != exclude)]
