@@ -4,22 +4,26 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 import pandas as pd
 import zxingcpp
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi import Path as Path_
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from app.catalogue import NUTRIENTS, PROCESSED, Catalogue, allergy_conflicts, ingredients_incomplete
+from app.catalogue import CATEGORIES, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts, ingredients_incomplete
 from app.kitchen import RECIPES, Kitchen, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
 from app.schemas import Allergy, CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
 from app.vision import SNACKS, PhotoRecognizer
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+PHOTO_HOST = "https://images.openfoodfacts.org/"
+PHOTO_CACHE = Path(__file__).resolve().parents[1] / "data" / "photo_cache"  # gitignored, like all of data/
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 state: dict = {}
 
@@ -57,7 +61,9 @@ def summary(row: pd.Series) -> dict:
     """Compact product card."""
     grade = row["nutriscore_grade"]
     return {
-        "code": row["code"], "name": row["name"], "brand": row["brand"], "image_url": row["image_url"] or None,
+        "code": row["code"], "name": row["name"], "brand": row["brand"],
+        # Served through /api/product-photo so the browser never calls Open Food Facts itself.
+        "image_url": f"/api/product-photo/{row['code']}" if str(row["image_url"]).startswith(PHOTO_HOST) else None,
         "subgroup": row["subgroup"], "nutrients": nutrients_of(row),
         "serving_g": None if pd.isna(row["serving_g"]) else float(row["serving_g"]),
         "predicted_grade": row["predicted_grade"], "health_score": int(row["health_score"]),
@@ -125,6 +131,45 @@ def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([
     return detail(row, Profile(dietaryPreferences=diet, allergies=allergy))
 
 
+@app.get("/api/discover")
+def discover(q: str = Query("", max_length=80), category: str = Query("", max_length=20),
+             sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle)$"),
+             diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40),
+             limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0)):
+    """Browse snacks: packaged products by category, or homemade recipes (category=homemade)."""
+    if category and category != "homemade" and category not in CATEGORIES:
+        raise HTTPException(422, "Unknown category")
+    k: Kitchen = state["kitchen"]
+    if category == "homemade":
+        df = k.discover(q=q, diets=diet, allergies=allergy, sort=sort, seed=seed)
+        items = [k.card(r, "recipe") for _, r in df.iloc[offset:offset + limit].iterrows()]
+    else:
+        df = state["cat"].discover(q=q, category=category, diets=diet, allergies=allergy, sort=sort, seed=seed)
+        items = [{**summary(r), "kind": "product", "listings": int(r["listings"])} for _, r in df.iloc[offset:offset + limit].iterrows()]
+    return {"items": items, "total": len(df), "categories": ["homemade", *CATEGORIES], "sorts": [*SORTS, "shuffle"]}
+
+
+@app.get("/api/product-photo/{code}")
+def product_photo(code: str = Path_(pattern=r"^\d{4,14}$")):
+    """The product's Open Food Facts front photo (CC BY-SA), fetched once and kept on disk."""
+    row = state["cat"].get(code)
+    url = str(row["image_url"]) if row is not None else ""
+    if not url.startswith(PHOTO_HOST):
+        raise HTTPException(404, "No photo for this product")
+    cached = PHOTO_CACHE / f"{code}.jpg"
+    if cached.exists():
+        return FileResponse(cached, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+    try:
+        r = httpx.get(url, timeout=6, follow_redirects=False)
+    except httpx.HTTPError:
+        raise HTTPException(404, "Photo unavailable right now")
+    if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/") or len(r.content) > MAX_PHOTO_BYTES:
+        raise HTTPException(404, "Photo unavailable right now")
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(r.content)
+    return Response(r.content, media_type=r.headers["content-type"], headers={"Cache-Control": "public, max-age=604800"})
+
+
 @app.post("/api/predict")
 def predict(req: PredictRequest):
     pred = state["model"].predict(req.nutrients.model_dump())
@@ -154,13 +199,13 @@ def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=
     wins, otherwise it alternates between a recipe and a product by seed."""
     cat: Catalogue = state["cat"]
     k: Kitchen = state["kitchen"]
-    home = k.suggest(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, pantry=p.pantryItems,
+    home = k.suggest(diets=p.dietaryPreferences, allergies=p.avoid, goals=p.goals, pantry=p.pantryItems,
                      craving=craving, activity=activity, mood=mood, time_of_day=time_of_day, limit=max(1, limit), seed=seed)
     full = int(home["full"].sum()) if "full" in home else 0
     n_home = min(len(home), max(full, (limit * 2) // 5 if limit > 1 else (1 if full or seed % 2 == 0 else 0)))
     items = [{**k.card(r, "recipe"), "uses": list(r["uses"]) if isinstance(r.get("uses"), list) else []}
              for _, r in home.head(n_home).iterrows()]
-    rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.allergies, goals=p.goals, craving=craving,
+    rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.avoid, goals=p.goals, craving=craving,
                          activity=activity, mood=mood, time_of_day=time_of_day, limit=limit - len(items), seed=seed) \
         if limit > len(items) else pd.DataFrame()
     return items + [{**card(r), "kind": "product"} for _, r in rows.iterrows()]
@@ -171,6 +216,8 @@ def recommend(req: RecommendRequest):
     cat: Catalogue = state["cat"]
     p = req.profile
     rules = cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "", p.goals, req.time_of_day)
+    if p.exclusions:
+        rules.append(f"Leaving out anything listing: {', '.join(p.exclusions)}")
     rules.append("Homemade ideas from USDA MyPlate Kitchen recipes" + (", using your pantry first" if p.pantryItems else ""))
     return {
         "items": mixed(p, req.craving, req.activity, req.mood or "", req.time_of_day, req.limit, req.seed),
@@ -239,10 +286,10 @@ def pantry(req: PantryRequest):
     """Recipes the pantry covers (staples like salt, oil and spices assumed), then simple pairings."""
     k: Kitchen = state["kitchen"]
     p = req.profile
-    recipes = k.pantry_recipes(req.items, p.dietaryPreferences, p.allergies)
-    out = [{**k.detail(r, "recipe", p.dietaryPreferences, p.allergies), "kind": "recipe", "uses": list(r["uses"])}
+    recipes = k.pantry_recipes(req.items, p.dietaryPreferences, p.avoid)
+    out = [{**k.detail(r, "recipe", p.dietaryPreferences, p.avoid), "kind": "recipe", "uses": list(r["uses"])}
            for _, r in recipes.iterrows()]
-    items, unmatched = state["cat"].pantry(req.items, p.allergies)
+    items, unmatched = state["cat"].pantry(req.items, p.avoid)
     for it in items[:max(0, 5 - len(out))]:
         it["prediction"] = state["model"].predict(it["nutrients"])
         it["reason"] = reason_text(it["prediction"])
@@ -270,7 +317,8 @@ def mood(req: MoodRequest):
         why = items[0]["reason"]
         items[0]["reason"] = f'{MOOD_WHY[m["mood"]]} {why[:1].lower()}{why[1:]}.' if why else MOOD_WHY[m["mood"]].rstrip(":") + "."
     return {**m, "suggestion": items[0] if items else None,
-            "rules_applied": state["cat"].applied_rules(p.dietaryPreferences, p.allergies, mood=m["mood"], goals=p.goals)}
+            "rules_applied": state["cat"].applied_rules(p.dietaryPreferences, p.allergies, mood=m["mood"], goals=p.goals)
+            + ([f"Leaving out anything listing: {', '.join(p.exclusions)}"] if p.exclusions else [])}
 
 
 if FRONTEND_DIST.exists():  # production: serve the built frontend from the same origin
