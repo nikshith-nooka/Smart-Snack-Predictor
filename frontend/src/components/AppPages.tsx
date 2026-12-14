@@ -4,7 +4,7 @@ import { useTheme, useUser } from '../contexts/AppContext';
 import { SunIcon, MoonIcon, CheckCircle2Icon, AlertTriangleIcon, SparklesIcon, ChevronRightIcon, PlusIcon, HeartIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, Trash2Icon, BookOpenIcon, BarChartIcon, SettingsIcon, ChevronLeftIcon, ScaleIcon } from '../constants';
 import { generateSnackSuggestions, getSnackDetails, getDashboardSuggestion, classifySnackFromImage, generatePantrySnacks, analyzeJournalEntry, predictLabel, compareSnacks, searchSnacks } from '../lib/api';
 import type { CompareInput, NutrientInput } from '../lib/api';
-import { dailyCalorieGoal, snackCalories } from '../lib/rules';
+import { dailyCalorieGoal, labelProblem, parseList, snackCalories } from '../lib/rules';
 import type { UserProfile, DietaryPreference, ActivityLevel, Goal, GeneratedSnack, SnackDetails, Mood, ScanResult, JournalEntry, Grade, Prediction } from '../types';
 import { ResponsiveContainer, LineChart, PieChart, Line, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 
@@ -199,11 +199,13 @@ const ProfileForm: React.FC<{
 }> = ({ initialData, onSubmit, submitText, successMessage }) => {
     const [formData, setFormData] = useState<Partial<UserProfile>>(initialData);
     const [message, setMessage] = useState('');
+    // The raw text, parsed on submit: parsing on every key press ate the comma and merged "Peanuts, Milk" into "PeanutsMilk".
+    const [allergyText, setAllergyText] = useState((initialData.allergies || []).join(', '));
 
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        onSubmit(formData as UserProfile);
+        onSubmit({ ...formData, allergies: parseList(allergyText) } as UserProfile);
         if (!successMessage) return;
         setMessage(successMessage);
         setTimeout(() => setMessage(''), 3000);
@@ -271,7 +273,7 @@ const ProfileForm: React.FC<{
             </div>
             <div>
                 <label htmlFor="allergies" className="block text-sm font-medium mb-1">Allergies (comma-separated)</label>
-                <input type="text" name="allergies" id="allergies" value={(formData.allergies || []).join(', ')} onChange={(e) => setFormData({ ...formData, allergies: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} className={inputClasses} placeholder="e.g., Peanuts, Shellfish" />
+                <input type="text" name="allergies" id="allergies" value={allergyText} onChange={(e) => setAllergyText(e.target.value)} className={inputClasses} placeholder="e.g., Peanuts, Shellfish" />
             </div>
             
             <div className="flex items-center gap-4">
@@ -1161,11 +1163,8 @@ export const PantryPage = () => {
 export const ChallengesPage = () => {
     const { challenges, fetchChallenges, profile } = useUser();
     
-    useEffect(() => {
-        if(profile && challenges.length === 0) {
-            fetchChallenges();
-        }
-    }, [profile, challenges, fetchChallenges]);
+    // fetchChallenges also starts a new week's set, so call it on every visit, not only when the list is empty.
+    useEffect(() => { if (profile) fetchChallenges(); }, [profile, fetchChallenges]);
 
     const completedChallenges = challenges.filter(c => c.isCompleted);
     const activeChallenges = challenges.filter(c => !c.isCompleted);
@@ -1437,6 +1436,8 @@ export const ComparePage = () => {
             if (!raw || !Number.isFinite(v) || v < 0) { setError(`${title}: enter a number of 0 or more.`); return; }
             nutrients[key] = v;
         }
+        const problem = labelProblem(nutrients as NutrientInput);
+        if (problem) { setError(problem); return; }
         run('predict', async () => {
             const snack = await predictLabel(name || 'My snack', nutrients as NutrientInput);
             setLabelResult({ snack, nutrients: nutrients as NutrientInput });
