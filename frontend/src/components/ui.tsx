@@ -2,7 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { GeneratedSnack, Grade } from '../types';
-import { AlertTriangleIcon, CheckCircle2Icon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, InfoIcon, LeafIcon, RefreshIcon, XIcon } from '../constants';
+import { AlertTriangleIcon, CheckCircle2Icon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, InfoIcon, LeafIcon, RefreshIcon, SparklesIcon, XIcon } from '../constants';
 import { categoryLabel } from '../lib/rules';
 import { useUser } from '../contexts/AppContext';
 
@@ -146,7 +146,9 @@ export const GradeScale: React.FC<{ grade: Grade; size?: 'sm' | 'lg' }> = ({ gra
 // ---------- snacks ----------
 export const kindLabel = (s: GeneratedSnack) =>
   s.kind === 'recipe' ? 'Homemade recipe' : s.kind === 'estimate' ? 'Typical recipe' : s.kind === 'food' ? 'Everyday food'
-    : s.kind === 'pairing' ? 'Pantry pairing' : s.subgroup && s.subgroup !== 'unknown' ? categoryLabel(SUBGROUP_CATEGORY[s.subgroup] ?? s.subgroup) : 'Packaged snack';
+    : s.kind === 'pairing' ? 'Pantry pairing' : s.category ? categoryLabel(s.category)
+    // Snacks saved before categories came from the server only carry the Open Food Facts sub-group.
+    : s.subgroup && s.subgroup !== 'unknown' ? categoryLabel(SUBGROUP_CATEGORY[s.subgroup] ?? s.subgroup) : 'Packaged snack';
 
 const SUBGROUP_CATEGORY: Record<string, string> = {
   Sweets: 'sweets', 'Chocolate products': 'chocolate', 'Biscuits and cakes': 'biscuits', Pastries: 'pastries', Nuts: 'nuts',
@@ -185,8 +187,8 @@ const facts = (s: GeneratedSnack) => s.nutrition
   ? `${Math.round(s.nutrition.calories)} kcal · ${Math.round(s.nutrition.protein * 10) / 10} g protein`
   : '';
 
-/** Photo card for rails and grids. */
-export const SnackTile: React.FC<{ snack: GeneratedSnack; onOpen: () => void; className?: string; note?: string }> = ({ snack, onOpen, className, note }) => (
+/** Photo card for rails and grids. With onDismiss it offers "Not for me". */
+export const SnackTile: React.FC<{ snack: GeneratedSnack; onOpen: () => void; className?: string; note?: string; onDismiss?: () => void }> = ({ snack, onOpen, className, note, onDismiss }) => (
   <article className={cx('group relative flex w-full flex-col overflow-hidden rounded-card bg-surface shadow-lift', className)}>
     <div className="relative aspect-[4/3] overflow-hidden">
       <SnackPhoto snack={snack} />
@@ -201,10 +203,20 @@ export const SnackTile: React.FC<{ snack: GeneratedSnack; onOpen: () => void; cl
       </h3>
       {snack.brand && <p className="line-clamp-1 text-sm text-muted-foreground">{snack.brand}</p>}
       <div className="mt-auto pt-3">
+        {snack.personalReason && (
+          <p className="mb-2 flex items-start gap-1.5 text-xs font-medium text-primary"><SparklesIcon className="mt-px h-3.5 w-3.5 shrink-0" />{snack.personalReason}</p>
+        )}
         {snack.allergyConflicts && snack.allergyConflicts.length > 0 && (
           <p className="mb-2 inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger"><AlertTriangleIcon className="h-3.5 w-3.5" />Lists {snack.allergyConflicts.join(', ')}</p>
         )}
         <p className="tabular text-sm text-muted-foreground">{note ?? facts(snack)}</p>
+        {onDismiss && (
+          // Above the card-wide link (z-10) so it can be pressed on its own.
+          <button type="button" onClick={onDismiss} aria-label={`Not for me: ${snack.name}`}
+            className="relative z-10 -mb-1 -ml-1 mt-2 inline-flex min-h-[2.25rem] items-center gap-1 rounded-full px-2 text-xs font-semibold text-muted-foreground hover:bg-sand hover:text-foreground">
+            <XIcon className="h-3.5 w-3.5" />Not for me
+          </button>
+        )}
       </div>
     </div>
   </article>
