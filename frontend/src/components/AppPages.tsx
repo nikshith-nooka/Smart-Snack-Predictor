@@ -1,1573 +1,1166 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, Link, useLocation } from 'react-router-dom';
-import { useTheme, useUser } from '../contexts/AppContext';
-import { SunIcon, MoonIcon, CheckCircle2Icon, AlertTriangleIcon, SparklesIcon, ChevronRightIcon, PlusIcon, HeartIcon, AppleIcon, CameraIcon, PackageIcon, TrophyIcon, MicIcon, Trash2Icon, BookOpenIcon, BarChartIcon, SettingsIcon, ChevronLeftIcon, ScaleIcon } from '../constants';
-import { generateSnackSuggestions, getSnackDetails, getDashboardSuggestion, classifySnackFromImage, generatePantrySnacks, analyzeJournalEntry, predictLabel, compareSnacks, searchSnacks } from '../lib/api';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useTheme, useUser, type ThemeChoice } from '../contexts/AppContext';
+import {
+  AlertTriangleIcon, BarChartIcon, ChevronLeftIcon, BookOpenIcon, CameraIcon, CheckCircle2Icon, ChevronRightIcon, ClockIcon, DownloadIcon, FlameIcon,
+  HeartIcon, HistoryIcon, InfoIcon, LeafIcon, LogOutIcon, MicIcon, MonitorIcon, MoonIcon, PackageIcon, PlusIcon, ScaleIcon, ScanIcon,
+  SearchIcon, SettingsIcon, SlidersIcon, SparklesIcon, SunIcon, Trash2Icon, TrophyIcon, XIcon,
+} from '../constants';
+import {
+  analyzeJournalEntry, avoidList, classifySnackFromImage, compareInput, compareSnacks, daySeed, discover, generatePantrySnacks,
+  generateSnackSuggestions, getSnackDetails, getTodaysPicks, predictLabel, searchSnacks,
+} from '../lib/api';
 import type { CompareInput, NutrientInput } from '../lib/api';
-import { dailyCalorieGoal, labelProblem, parseList, snackCalories } from '../lib/rules';
-import type { UserProfile, DietaryPreference, ActivityLevel, Goal, GeneratedSnack, SnackDetails, Mood, ScanResult, JournalEntry, Grade, Prediction } from '../types';
-import { ResponsiveContainer, LineChart, PieChart, Line, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import { CATEGORIES, categoryLabel, dailyCalorieGoal, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
+import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SnackDetails, SortOrder, UserProfile } from '../types';
+import {
+  Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
+  SaveButton, Section, Segmented, SnackPhoto, SnackRow, SnackTile, Spinner, TileSkeleton, Toggle, inputClass, kindLabel, useToast,
+} from './ui';
+import { PreferenceFields } from './Onboarding';
 
-// Web Speech API (browser-provided, optional). Created on first use, not at import time.
-const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+// Web Speech API (browser-provided, optional).
+const SpeechRecognitionCtor = (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition
+  || (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
 
-// =================================================================================
-// REUSABLE UI COMPONENTS
-// =================================================================================
+const MOODS: Mood[] = ['Happy', 'Calm', 'Energetic', 'Neutral', 'Tired', 'Stressed', 'Sad'];
+const fmt = (v?: number | null) => (v == null ? '–' : String(Math.round(v * 10) / 10));
+const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
-const Button: React.FC<{
-  onClick?: (e?: React.MouseEvent<HTMLButtonElement>) => void;
-  children: React.ReactNode;
-  className?: string;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'destructive';
-  type?: 'button' | 'submit';
-  disabled?: boolean;
-}> = ({ onClick, children, className = '', variant = 'primary', type = 'button', disabled }) => {
-  const baseClasses = 'inline-flex items-center justify-center rounded-lg text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:pointer-events-none px-5 py-2.5 shadow-sm hover:scale-[1.03] active:scale-[0.98]';
-  const variantClasses = {
-    primary: 'bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary',
-    secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:ring-secondary',
-    ghost: 'shadow-none hover:bg-accent hover:text-accent-foreground',
-    destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive',
-  };
-  return <button type={type} onClick={onClick} disabled={disabled} className={`${baseClasses} ${variantClasses[variant]} ${className}`}>{children}</button>;
+/** Products open by barcode, recipes and foods by id; pairings and typed labels carry their data along. */
+export const useOpenSnack = () => {
+  const navigate = useNavigate();
+  return useCallback((snack: GeneratedSnack, extra?: { mood?: Mood }) => {
+    if (snack.code) navigate(`/snack/${snack.code}`, { state: extra });
+    else if (snack.snackId) navigate(`/snack/${encodeURIComponent(snack.snackId)}`, { state: extra });
+    else navigate(`/snack/${encodeURIComponent(snack.name)}`, { state: { ...extra, snack } });
+  }, [navigate]);
 };
 
-const Card: React.FC<{ children: React.ReactNode; className?: string; onClick?: () => void; }> = ({ children, className = '', onClick }) => (
-  <div onClick={onClick} className={`rounded-2xl border border-black/5 bg-card/60 text-card-foreground shadow-lg shadow-black/5 backdrop-blur-xl dark:border-white/10 dark:shadow-black/10 ${onClick ? 'cursor-pointer transition-transform duration-300 hover:scale-[1.02]' : ''} ${className}`}>
-    {children}
-  </div>
+/** Load data with loading, error and retry states. */
+function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState(s => ({ data: s.data, loading: true }));
+    fn().then(data => live && setState({ data, loading: false }), e => live && setState({ error: errorText(e), loading: false }));
+    return () => { live = false; };
+  }, [...deps, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { ...state, retry: () => setTick(t => t + 1) };
+}
+
+const Rail: React.FC<{ children: React.ReactNode; label: string }> = ({ children, label }) => (
+  <div className="rail md:grid md:grid-cols-3 md:overflow-visible lg:grid-cols-5" role="list" aria-label={label}>{children}</div>
+);
+const RailItem: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div role="listitem" className="flex w-[46vw] max-w-[14rem] shrink-0 md:w-auto md:max-w-none">{children}</div>
 );
 
-const Spinner: React.FC<{ className?: string }> = ({ className = "h-8 w-8" }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${className} animate-spin text-primary dark:text-primary-dark`}>
-    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-  </svg>
-);
-
-const ThemeToggle = () => {
-    const { theme, toggleTheme } = useTheme();
-    return (
-        <Button onClick={toggleTheme} variant="ghost" className="p-2 rounded-full !shadow-none">
-            {theme === 'light' ? <MoonIcon className="h-5 w-5" /> : <SunIcon className="h-5 w-5" />}
-        </Button>
-    );
-};
-
-const ErrorDisplay: React.FC<{ message: string }> = ({ message }) => (
-    <Card className="p-4 bg-destructive/10 border-destructive/20 mt-4">
-        <div className="flex items-center gap-3">
-            <AlertTriangleIcon className="h-6 w-6 text-destructive"/>
-            <p className="font-semibold text-destructive">{message}</p>
-        </div>
-    </Card>
-);
-
-const PageTitle: React.FC<{ title: string, subtitle: string, icon: React.ReactNode }> = ({ title, subtitle, icon }) => (
-    <div className="flex items-center gap-4 mb-8">
-        <div className="grid place-items-center h-12 w-12 rounded-lg bg-primary/10 dark:bg-primary-dark/20 text-primary dark:text-primary-dark">
-            {icon}
-        </div>
-        <div>
-            <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-            <p className="text-muted-foreground">{subtitle}</p>
-        </div>
-    </div>
-);
-
-const BackButton: React.FC<{ to?: string | number; text?: string }> = ({ to = -1, text = 'Back' }) => {
-    const navigate = useNavigate();
-    return (
-        <Button 
-            variant="ghost" 
-            onClick={() => {
-                if (typeof to === 'number') {
-                    navigate(to);
-                } else {
-                    navigate(to);
-                }
-            }} 
-            className="!p-2 mb-4 -ml-2 text-muted-foreground hover:text-foreground !shadow-none !justify-start"
-        >
-            <ChevronLeftIcon className="h-5 w-5 mr-1" />
-            {text}
-        </Button>
-    );
+const SnackRail: React.FC<{ label: string; load: { data?: GeneratedSnack[]; error?: string; loading: boolean; retry: () => void }; empty?: React.ReactNode; count?: number; extra?: { mood?: Mood } }> = ({ label, load, empty, count = 5, extra }) => {
+  const open = useOpenSnack();
+  if (load.error) return <ErrorState message={load.error} onRetry={load.retry} />;
+  if (load.loading && !load.data) return <Rail label={label}>{Array.from({ length: count }, (_, i) => <RailItem key={i}><TileSkeleton className="w-full" /></RailItem>)}</Rail>;
+  if (!load.data?.length) return <>{empty}</>;
+  return <Rail label={label}>{load.data.map(s => <RailItem key={snackKey(s)}><SnackTile snack={s} onOpen={() => open(s, extra)} /></RailItem>)}</Rail>;
 };
 
 // =================================================================================
-// HELPER COMPONENTS
+// HOME
 // =================================================================================
 
-const SnackCard: React.FC<{ snack: GeneratedSnack; onClick?: () => void; className?: string }> = ({ snack, onClick, className }) => {
-  const isHealthy = snack.classification === 'Healthy';
+export const HomePage = () => {
+  const { profile, session, loggedSnacks, snackCoins, streak, fetchChallenges, challenges, saved, history, recordHistory } = useUser();
+  const navigate = useNavigate();
+  const open = useOpenSnack();
+  const [query, setQuery] = useState('');
+  const p = profile!;
+  const key = JSON.stringify([p.dietaryPreferences, p.allergies, p.exclusions, p.goals]);
+  const avoid = avoidList(p);
+
+  const picks = useLoad(() => getTodaysPicks(p), [key]);
+  useEffect(() => {
+    if (picks.data?.items.length) recordHistory({ source: 'Home', label: "Today's picks", items: picks.data.items, rules: picks.data.rules });
+  }, [picks.data, recordHistory]);
+  const inspiration = useLoad(() => discover({ category: 'homemade', sort: 'shuffle', seed: daySeed(), diets: p.dietaryPreferences, avoid, limit: 12 }).then(r => {
+    // Respect the Eat Healthier goal, then prefer a recipe that has a photo.
+    const ok = p.goals.includes('Eat Healthier') ? r.items.filter(s => s.grade === 'A' || s.grade === 'B') : r.items;
+    const pool = ok.length ? ok : r.items;
+    return pool.find(s => s.imageUrl) ?? pool[0] ?? null;
+  }), [key]);
+  const favourites = p.favouriteCategories.filter(c => c !== 'homemade').slice(0, 2);
+  const fav1 = useLoad(() => favourites[0] ? discover({ category: favourites[0], diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items) : Promise.resolve([]), [key, favourites[0]]);
+  const fav2 = useLoad(() => favourites[1] ? discover({ category: favourites[1], diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items) : Promise.resolve([]), [key, favourites[1]]);
+  const widely = useLoad(() => discover({ sort: 'widely_sold', diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items), [key]);
+
+  useEffect(() => { fetchChallenges(); }, [fetchChallenges]);
+  const caloriesToday = useMemo(() => {
+    const today = new Date().toDateString();
+    return loggedSnacks.filter(l => new Date(l.timestamp).toDateString() === today).reduce((a, l) => a + snackCalories(l.snack), 0);
+  }, [loggedSnacks]);
+  const goal = dailyCalorieGoal(p);
+  const recent = useMemo(() => {
+    const seen = new Set<string>();
+    return history.filter(h => h.source !== 'Home').flatMap(h => h.items).filter(s => !seen.has(snackKey(s)) && seen.add(snackKey(s))).slice(0, 5);
+  }, [history]);
+  const active = challenges.find(c => !c.isCompleted);
+  // One message when the service is down, not one per section; the local sections stay.
+  const loads = [picks, inspiration, fav1, fav2, widely];
+  const offline = loads.find(l => l.error)?.error;
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const name = p.name || (session?.id !== 'guest' ? session?.name : '') || '';
+
   return (
-    <Card className={`p-4 transition-all duration-300 hover:scale-[1.02] hover:shadow-xl dark:hover:shadow-primary/10 ${onClick ? 'cursor-pointer' : ''} ${className}`} onClick={onClick}>
-      <div className="flex items-start justify-between gap-4">
-        <div className={`flex-shrink-0 grid place-items-center rounded-full h-10 w-10 ${isHealthy ? 'bg-green-500/10' : 'bg-amber-500/10'}`}>
-            {isHealthy ? <CheckCircle2Icon className="h-6 w-6 text-green-500" /> : <AlertTriangleIcon className="h-6 w-6 text-amber-500" />}
+    <div>
+      <header className="flex items-center gap-3">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-accent font-display text-lg font-bold text-accent-foreground" aria-hidden="true">{(name || 'S').charAt(0).toUpperCase()}</span>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-2xl font-bold md:text-3xl">{hello}{name ? `, ${name.split(' ')[0]}` : ''}</h1>
+          <p className="text-sm text-muted-foreground">Here's what fits you today.</p>
         </div>
-        <div className="flex-1">
-          <h3 className="font-bold text-base">{snack.name}</h3>
-          <p className="text-sm text-muted-foreground mt-1">{snack.pantryUses?.length ? `Uses your ${snack.pantryUses.join(', ')}. ` : ''}{snack.reason}</p>
-          <GradePills snack={snack} />
+        <Link to="/settings" aria-label="Settings" className="press grid h-11 w-11 place-items-center rounded-full bg-surface shadow-lift md:hidden"><SettingsIcon /></Link>
+      </header>
+
+      <form role="search" className="mt-5" onSubmit={e => { e.preventDefault(); navigate(`/discover${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`); }}>
+        <label htmlFor="home-search" className="sr-only">Search snacks</label>
+        <div className="flex items-center gap-2 rounded-full bg-sand py-1.5 pl-5 pr-1.5">
+          <SearchIcon className="h-5 w-5 text-muted-foreground" />
+          <input id="home-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search snacks, brands or ingredients" className="min-w-0 flex-1 bg-transparent py-2 placeholder:text-muted-foreground focus:outline-none" />
+          <button type="submit" aria-label="Search" className="press grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground"><ChevronRightIcon /></button>
         </div>
-        {onClick && <ChevronRightIcon className="h-5 w-5 text-muted-foreground self-center" />}
+      </form>
+
+      <div className="rail mt-4" aria-label="Categories">
+        {CATEGORIES.map(c => <Chip key={c.id} onClick={() => navigate(`/discover?c=${c.id}`)} selected={false}>{c.label}</Chip>)}
       </div>
-    </Card>
+
+      {offline && <div className="mt-6"><ErrorState message={offline} onRetry={() => loads.forEach(l => l.error && l.retry())} /></div>}
+
+      <div className="mt-6 grid gap-4 md:grid-cols-[1.4fr_1fr]">
+        {/* Daily inspiration: one homemade recipe a day, chosen by the date. */}
+        {offline ? null : (
+          <Card tone="forest" className="relative overflow-hidden">
+            {inspiration.loading && !inspiration.data ? <div className="h-56 animate-pulse bg-primary" /> : inspiration.data ? (
+              <div className="grid h-full sm:grid-cols-2">
+                <div className="aspect-[4/3] sm:aspect-auto"><SnackPhoto snack={inspiration.data} eager /></div>
+                <div className="flex flex-col p-5">
+                  <p className="text-sm font-medium opacity-80">Today's homemade idea</p>
+                  <h2 className="mt-1 text-2xl font-bold leading-tight">{inspiration.data.name}</h2>
+                  <p className="mt-2 text-sm opacity-85">{inspiration.data.reason}</p>
+                  <div className="mt-auto flex items-center gap-3 pt-4">
+                    <GradeBadge grade={inspiration.data.grade} />
+                    <Button variant="accent" size="sm" onClick={() => open(inspiration.data!)}>See the recipe</Button>
+                  </div>
+                </div>
+              </div>
+            ) : <p className="p-5">No recipe fits your diet and what you avoid. You can change them in Settings.</p>}
+          </Card>
+        )}
+
+        <Card className="p-5">
+          <h2 className="text-lg font-semibold">Today</h2>
+          {goal ? (
+            <div className="relative mx-auto mt-1 flex max-w-[15rem] flex-col items-center">
+              <CalorieGauge value={caloriesToday} goal={goal} />
+              <div className="absolute bottom-0 text-center">
+                <p className="tabular font-display text-3xl font-bold">{caloriesToday}<span className="text-base font-semibold"> kcal</span></p>
+                <p className="text-sm text-muted-foreground">from snacks · estimate {goal} a day</p>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground"><span className="tabular font-display text-2xl font-bold text-foreground">{caloriesToday} kcal</span> logged today. <Link to="/settings#about-you" className="font-semibold text-primary underline">Add your age, height and weight</Link> to see a daily estimate.</p>
+          )}
+          <dl className="mt-4 grid grid-cols-2 gap-3 text-center">
+            <div className="rounded-tile bg-sand p-3"><dt className="text-xs text-muted-foreground">Healthy streak</dt><dd className="tabular font-display text-xl font-bold">{streak} {streak === 1 ? 'day' : 'days'}</dd></div>
+            <div className="rounded-tile bg-sand p-3"><dt className="text-xs text-muted-foreground">SnackCoins</dt><dd className="tabular font-display text-xl font-bold">{snackCoins}</dd></div>
+          </dl>
+          {active && (
+            <Link to="/challenges" className="mt-3 flex items-center gap-3 rounded-tile p-2 hover:bg-sand">
+              <TrophyIcon className="h-5 w-5 text-accent" />
+              <span className="flex-1 text-sm"><span className="line-clamp-1 font-medium">{active.description}</span>
+                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-sand"><span className="block h-full rounded-full bg-accent" style={{ width: `${(active.progress / active.goal) * 100}%` }} /></span></span>
+              <span className="tabular text-xs text-muted-foreground">{active.progress}/{active.goal}</span>
+            </Link>
+          )}
+        </Card>
+      </div>
+
+      {!offline && <>
+      <Section title="Picked for you" to="/ideas" linkText="More ideas">
+        {picks.data?.rules && <p className="-mt-1 mb-3 text-sm text-muted-foreground">Ranked by health grade and your answers. Same picks all day.</p>}
+        <SnackRail label="Picked for you" load={{ ...picks, data: picks.data?.items }}
+          empty={<EmptyState icon={<SparklesIcon />} title="Nothing fits yet" body="No snack matches your diet and everything you avoid. Loosen one in Settings." action={<Button onClick={() => navigate('/settings')}>Open Settings</Button>} />} />
+      </Section>
+
+      {favourites[0] && <Section title={categoryLabel(favourites[0])} to={`/discover?c=${favourites[0]}`}><SnackRail label={categoryLabel(favourites[0])} load={fav1} /></Section>}
+      {favourites[1] && <Section title={categoryLabel(favourites[1])} to={`/discover?c=${favourites[1]}`}><SnackRail label={categoryLabel(favourites[1])} load={fav2} /></Section>}
+
+      <Section title="Widely sold" to="/discover?sort=widely_sold">
+        <p className="-mt-1 mb-3 text-sm text-muted-foreground">Listed under the most barcodes in Open Food Facts, best grade first among equals.</p>
+        <SnackRail label="Widely sold" load={widely} />
+      </Section>
+      </>}
+
+      {recent.length > 0 && (
+        <Section title="Recently suggested" to="/history" linkText="History">
+          <Rail label="Recently suggested">{recent.map(s => <RailItem key={snackKey(s)}><SnackTile snack={s} onOpen={() => open(s)} /></RailItem>)}</Rail>
+        </Section>
+      )}
+
+      <Section title="Saved" to="/saved">
+        {saved.length ? <Rail label="Saved">{saved.slice(0, 5).map(x => <RailItem key={snackKey(x.snack)}><SnackTile snack={x.snack} onOpen={() => open(x.snack)} /></RailItem>)}</Rail>
+          : <EmptyState icon={<HeartIcon />} title="Nothing saved yet" body="Tap the heart on any snack to keep it here." />}
+      </Section>
+    </div>
   );
 };
 
-const GRADE_COLORS: Record<Grade, string> = { A: '#038141', B: '#85BB2F', C: '#FECB02', D: '#EE8100', E: '#E63E11' };
-
-const GradeBadge: React.FC<{ grade: Grade; className?: string }> = ({ grade, className = 'h-10 w-10 text-xl' }) => (
-    <span className={`inline-grid place-items-center rounded-lg font-bold ${grade === 'C' ? 'text-black' : 'text-white'} ${className}`} style={{ backgroundColor: GRADE_COLORS[grade] }}>{grade}</span>
-);
-
-/** Grams to at most one decimal ("2.4", "12"); a dash when not declared. */
-const fmt = (v?: number | null) => v == null ? '–' : String(Math.round(v * 10) / 10);
-
-const GradePills: React.FC<{ snack: GeneratedSnack }> = ({ snack }) => {
-    if (!snack.prediction) return null;
-    return (
-        <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">Health grade <GradeBadge grade={snack.prediction.grade} className="h-5 w-5 text-xs !rounded" /></span>
-        </div>
-    );
-};
-
-/** Products open by barcode, recipes and foods by id; pantry pairs and custom labels carry their data in router state. */
-const useOpenSnack = () => {
-    const navigate = useNavigate();
-    return useCallback((snack: GeneratedSnack) => {
-        if (snack.code) navigate(`/snack/${snack.code}`);
-        else if (snack.snackId) navigate(`/snack/${encodeURIComponent(snack.snackId)}`);
-        else navigate(`/snack/${encodeURIComponent(snack.name)}`, { state: { snack } });
-    }, [navigate]);
-};
-
-const StatCard: React.FC<{ title: string; value: string; icon: React.ReactNode; unit?: string }> = ({ title, value, icon, unit }) => (
-    <Card className="p-4 flex flex-col justify-between">
-        <div className="flex items-center justify-between text-muted-foreground">
-            <h3 className="font-semibold text-sm">{title}</h3>
-            {icon}
-        </div>
-        <div>
-            <span className="text-3xl font-bold text-foreground">{value}</span>
-            {unit && <span className="text-sm text-muted-foreground ml-1">{unit}</span>}
-        </div>
-    </Card>
-);
-
-const SkeletonLoader: React.FC<{ className?: string }> = ({ className }) => (
-    <div className={`bg-muted/50 animate-pulse rounded-lg ${className}`}></div>
-);
-
 // =================================================================================
-// PAGE COMPONENTS
+// DISCOVER
 // =================================================================================
 
-export const LandingPage = () => {
-    const navigate = useNavigate();
-    return (
-        <div className="min-h-screen flex flex-col items-center justify-center text-center p-4 animate-fade-in">
-            <div className="absolute top-4 right-4"><ThemeToggle /></div>
-            <AppleIcon className="h-20 w-20 text-primary dark:text-primary-dark mb-4" />
-            <h1 className="text-5xl md:text-7xl font-bold tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-primary via-purple-500 to-pink-500">
-                Smart Snack Predictor
-            </h1>
-            <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-                Your personal snack coach. Get personalized, healthy snack recommendations based on your goals, cravings, and even what's in your pantry.
-            </p>
-            <div className="mt-8 flex flex-col sm:flex-row gap-4">
-                <Button onClick={() => navigate('/onboarding')} className="animate-pulse-glow">
-                    Get Started <ChevronRightIcon className="ml-2 h-4 w-4" />
-                </Button>
-                <Button onClick={() => navigate('/dashboard')} variant="secondary">
-                    I have a profile
-                </Button>
-            </div>
+const SORTS: { value: SortOrder; label: string }[] = [
+  { value: 'best', label: 'Best grade' }, { value: 'protein', label: 'Most protein' }, { value: 'fibre', label: 'Most fibre' },
+  { value: 'less_sugar', label: 'Least sugar' }, { value: 'fewer_calories', label: 'Fewest calories' }, { value: 'widely_sold', label: 'Widely sold' },
+];
+const PAGE = 24;
+
+export const DiscoverPage = () => {
+  const { profile } = useUser();
+  const open = useOpenSnack();
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q') ?? '';
+  const category = (params.get('c') ?? '') as Category | '';
+  const sort = (params.get('sort') ?? 'best') as SortOrder;
+  const mine = params.get('mine') !== '0';
+  const [text, setText] = useState(q);
+  const [items, setItems] = useState<GeneratedSnack[]>([]);
+  const [total, setTotal] = useState(0);
+  const [state, setState] = useState<{ loading: boolean; error?: string }>({ loading: true });
+  const [tick, setTick] = useState(0);
+  const p = profile!;
+  useEffect(() => setText(q), [q]);
+
+  const set = (k: string, v: string | null) => { const n = new URLSearchParams(params); v ? n.set(k, v) : n.delete(k); setParams(n, { replace: true }); };
+  const filters = { q, category, sort, diets: mine ? p.dietaryPreferences : [], avoid: mine ? avoidList(p) : [] };
+
+  const load = (offset: number) => {
+    setState({ loading: true });
+    discover({ ...filters, limit: PAGE, offset })
+      .then(r => { setItems(prev => (offset ? [...prev, ...r.items] : r.items)); setTotal(r.total); setState({ loading: false }); })
+      .catch(e => setState({ loading: false, error: errorText(e) }));
+  };
+  useEffect(() => { load(0); }, [q, category, sort, mine, tick, JSON.stringify(filters.diets), JSON.stringify(filters.avoid)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const Filters = (
+    <div className="space-y-6">
+      <div>
+        <h2 className="mb-2 text-sm font-semibold">Category</h2>
+        <div className="flex flex-wrap gap-2 md:flex-col md:items-stretch">
+          <Chip selected={!category} onClick={() => set('c', null)} className="md:justify-start">All snacks</Chip>
+          {CATEGORIES.map(c => <Chip key={c.id} selected={category === c.id} onClick={() => set('c', c.id)} className="md:justify-start">{c.label}</Chip>)}
         </div>
-    );
-};
+      </div>
+      <div>
+        <label htmlFor="sort" className="mb-2 block text-sm font-semibold">Sort by</label>
+        <select id="sort" value={sort} onChange={e => set('sort', e.target.value === 'best' ? null : e.target.value)} className={inputClass}>
+          {SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+      </div>
+      <div className="rounded-tile bg-sand p-3">
+        <Toggle checked={mine} onChange={v => set('mine', v ? null : '0')} label="Match my diet and avoid list"
+          hint={[...p.dietaryPreferences, ...avoidList(p).map(a => `no ${a}`)].join(', ') || 'Nothing set yet: add it in Settings'} />
+      </div>
+    </div>
+  );
 
-const ProfileForm: React.FC<{
-    initialData: Partial<UserProfile>;
-    onSubmit: (data: UserProfile) => void;
-    submitText: string;
-    successMessage?: string;
-}> = ({ initialData, onSubmit, submitText, successMessage }) => {
-    const [formData, setFormData] = useState<Partial<UserProfile>>(initialData);
-    const [message, setMessage] = useState('');
-    // The raw text, parsed on submit: parsing on every key press ate the comma and merged "Peanuts, Milk" into "PeanutsMilk".
-    const [allergyText, setAllergyText] = useState((initialData.allergies || []).join(', '));
-
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        onSubmit({ ...formData, allergies: parseList(allergyText) } as UserProfile);
-        if (!successMessage) return;
-        setMessage(successMessage);
-        setTimeout(() => setMessage(''), 3000);
-    };
-
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        const { name, value } = e.target;
-        setFormData({ ...formData, [name]: e.target.type === 'number' ? Number(value) || 0 : value });
-    };
-
-    const toggleMultiSelect = (field: 'dietaryPreferences' | 'goals', value: any) => {
-        const current = formData[field] as string[] || [];
-        const newValues = current.includes(value)
-            ? current.filter(item => item !== value)
-            : [...current, value];
-        setFormData({ ...formData, [field]: newValues });
-    };
-
-    const inputClasses = "w-full p-2 border rounded-md bg-muted border-muted-foreground/20 focus:ring-2 focus:ring-primary focus:border-primary transition-all";
-    const dietaryPreferenceOptions: DietaryPreference[] = ["None", "Vegetarian", "Vegan", "Gluten-Free", "Keto"];
-    const activityLevelOptions: ActivityLevel[] = ["Sedentary", "Lightly Active", "Moderately Active", "Very Active"];
-    const goalOptions: Goal[] = ['Lose Weight', 'Maintain Weight', 'Gain Muscle', 'Eat Healthier'];
-
-    return (
-        <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
-                <label htmlFor="name" className="block text-sm font-medium mb-1">Full Name</label>
-                <input type="text" name="name" id="name" value={formData.name} onChange={handleChange} className={inputClasses} required />
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-                <div>
-                    <label htmlFor="age" className="block text-sm font-medium mb-1">Age</label>
-                    <input type="number" name="age" id="age" value={formData.age} onChange={handleChange} className={inputClasses} />
-                </div>
-                <div>
-                    <label htmlFor="height" className="block text-sm font-medium mb-1">Height (cm)</label>
-                    <input type="number" name="height" id="height" value={formData.height} onChange={handleChange} className={inputClasses} />
-                </div>
-                <div>
-                    <label htmlFor="weight" className="block text-sm font-medium mb-1">Weight (kg)</label>
-                    <input type="number" name="weight" id="weight" value={formData.weight} onChange={handleChange} className={inputClasses} />
-                </div>
-            </div>
-            <div>
-                <label className="block text-sm font-medium mb-2">Goals</label>
-                <div className="flex flex-wrap gap-2">
-                    {goalOptions.map(goal => (
-                        <Button key={goal} type="button" variant={(formData.goals || []).includes(goal) ? 'primary' : 'secondary'} onClick={() => toggleMultiSelect('goals', goal)}>{goal}</Button>
-                    ))}
-                </div>
-            </div>
-            <div>
-                <label className="block text-sm font-medium mb-2">Dietary Preferences</label>
-                <div className="flex flex-wrap gap-2">
-                    {dietaryPreferenceOptions.map(pref => (
-                        <Button key={pref} type="button" variant={(formData.dietaryPreferences || []).includes(pref) ? 'primary' : 'secondary'} onClick={() => toggleMultiSelect('dietaryPreferences', pref)}>{pref}</Button>
-                    ))}
-                </div>
-            </div>
-            <div>
-                <label htmlFor="activityLevel" className="block text-sm font-medium mb-1">Activity Level</label>
-                <select name="activityLevel" id="activityLevel" value={formData.activityLevel} onChange={handleChange} className={inputClasses}>
-                    {activityLevelOptions.map(level => <option key={level} value={level}>{level}</option>)}
-                </select>
-            </div>
-            <div>
-                <label htmlFor="allergies" className="block text-sm font-medium mb-1">Allergies (comma-separated)</label>
-                <input type="text" name="allergies" id="allergies" value={allergyText} onChange={(e) => setAllergyText(e.target.value)} className={inputClasses} placeholder="e.g., Peanuts, Shellfish" />
-            </div>
-            
-            <div className="flex items-center gap-4">
-                 <Button type="submit" className="w-full !py-3">{submitText}</Button>
-                 {message && <span className="text-sm text-green-600 animate-fade-in">{message}</span>}
-            </div>
-        </form>
-    );
-};
-
-
-export const OnboardingPage = () => {
-    const { setProfile, profile } = useUser();
-    const navigate = useNavigate();
-    
-    useEffect(() => {
-        if(profile) navigate('/dashboard');
-    }, [profile, navigate]);
-    
-    const initialData: Partial<UserProfile> = {
-        name: '', age: 18, height: 170, weight: 65,
-        dietaryPreferences: [], allergies: [],
-        activityLevel: 'Moderately Active', goals: [],
-        pantryItems: [], challenges: [],
-    };
-    
-    const handleOnboard = (data: UserProfile) => {
-        setProfile(data);
-        navigate('/dashboard');
-    }
-
-    return (
-        <div className="max-w-xl mx-auto py-8 animate-slide-in-up">
-            <BackButton to="/" text="Back to Home"/>
-            <PageTitle title="Create Your Profile" subtitle="Let's get to know you to personalize your experience." icon={<AppleIcon className="h-6 w-6"/>} />
-            <ProfileForm initialData={initialData} onSubmit={handleOnboard} submitText="Complete Profile" />
+  return (
+    <div>
+      <PageHeader title="Discover" subtitle="Browse packaged snacks from Open Food Facts and homemade recipes from USDA MyPlate Kitchen." />
+      <form role="search" onSubmit={e => { e.preventDefault(); set('q', text.trim() || null); }} className="flex gap-2">
+        <label htmlFor="discover-q" className="sr-only">Search snacks</label>
+        <div className="flex flex-1 items-center gap-2 rounded-full bg-surface px-4 shadow-lift">
+          <SearchIcon className="h-5 w-5 text-muted-foreground" />
+          <input id="discover-q" value={text} onChange={e => setText(e.target.value)} placeholder="Search by name, brand or ingredient" className="min-w-0 flex-1 bg-transparent py-3 focus:outline-none" />
+          {text && <IconButton label="Clear search" onClick={() => { setText(''); set('q', null); }} className="h-8 w-8"><XIcon className="h-4 w-4" /></IconButton>}
         </div>
-    );
-};
+        <Button type="submit">Search</Button>
+      </form>
 
-export const DashboardPage = () => {
-    const { profile, loggedSnacks, snackCoins, streak, fetchChallenges, challenges } = useUser();
-    const navigate = useNavigate();
-    const openSnack = useOpenSnack();
-    const [suggestion, setSuggestion] = useState<GeneratedSnack | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+      <details className="group mt-4 md:hidden">
+        <summary className="press inline-flex cursor-pointer list-none items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold"><SlidersIcon className="h-4 w-4" />Filters and sort</summary>
+        <div className="mt-4">{Filters}</div>
+      </details>
 
-    useEffect(() => {
-        if (profile) {
-            getDashboardSuggestion(profile)
-                .then(setSuggestion)
-                .catch(err => setError(err.message))
-                .finally(() => setLoading(false));
-        }
-    }, [profile]);
-
-    useEffect(() => { fetchChallenges(); }, [fetchChallenges]);
-
-    // Hooks run before any early return.
-    const totalCaloriesToday = useMemo(() => {
-        const today = new Date().toDateString();
-        return loggedSnacks
-            .filter(log => new Date(log.timestamp).toDateString() === today)
-            .reduce((acc, log) => acc + snackCalories(log.snack), 0)
-    }, [loggedSnacks]);
-
-    if (!profile) return <div className="p-4 flex justify-center"><Spinner /></div>;
-
-    const dailyGoal = dailyCalorieGoal(profile);
-
-    const activeChallenge = challenges.find(c => !c.isCompleted);
-
-    return (
-        <div className="space-y-8 animate-fade-in">
-            <div>
-                <h1 className="text-4xl font-bold tracking-tight">Hello, {profile.name.split(' ')[0]}!</h1>
-                <p className="text-muted-foreground">Ready to snack smart today?</p>
-            </div>
-            
-            <Card className="p-6 bg-gradient-to-br from-primary/10 to-transparent border-primary/20">
-                <div className="flex items-center gap-3 mb-2">
-                    <SparklesIcon className="h-6 w-6 text-primary dark:text-primary-dark"/>
-                    <h2 className="text-xl font-semibold">Your Smart Suggestion</h2>
-                </div>
-                {loading ? <div className="flex justify-center p-4"><Spinner /></div> : error ? <ErrorDisplay message={error} /> : suggestion ? <SnackCard snack={suggestion} onClick={() => openSnack(suggestion)} /> : <p className="text-muted-foreground">No snacks match your diet and allergy settings yet. You can change them in <Link to="/settings" className="underline">Settings</Link>.</p>}
-            </Card>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <StatCard title="Calories Today" value={totalCaloriesToday.toString()} unit={`/ ${dailyGoal} kcal`} icon={<HeartIcon className="h-5 w-5"/>} />
-                <StatCard title="SnackCoins" value={snackCoins.toString()} icon={<AppleIcon className="h-5 w-5"/>} />
-                <StatCard title="Healthy Streak" value={streak.toString()} unit="days" icon={<CheckCircle2Icon className="h-5 w-5"/>} />
-            </div>
-
-             {activeChallenge && (
-                <div>
-                    <h2 className="text-xl font-semibold mb-3">Active Challenge</h2>
-                    <Card className="p-4" onClick={() => navigate('/challenges')}>
-                        <div className="flex items-center gap-4">
-                            <TrophyIcon className="h-8 w-8 text-amber-500" />
-                            <div className="flex-1">
-                                <p className="font-semibold">{activeChallenge.description}</p>
-                                <div className="flex items-center gap-2 mt-1">
-                                    <div className="w-full bg-muted rounded-full h-2.5">
-                                        <div className="bg-primary dark:bg-primary-dark h-2.5 rounded-full" style={{ width: `${(activeChallenge.progress / activeChallenge.goal) * 100}%` }}></div>
-                                    </div>
-                                    <span className="text-xs font-mono text-muted-foreground">{activeChallenge.progress}/{activeChallenge.goal}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </Card>
-                </div>
-            )}
-        </div>
-    );
-};
-
-export const GeneratorPage = () => {
-    const { profile } = useUser();
-    const openSnack = useOpenSnack();
-    const [craving, setCraving] = useState('');
-    const [activity, setActivity] = useState('');
-    const [mood, setMood] = useState<Mood | ''>('');
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-    const [results, setResults] = useState<GeneratedSnack[]>([]);
-    
-    const moods: Mood[] = ["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Calm"];
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!profile) return;
-        setLoading(true);
-        setError('');
-        setResults([]);
-        try {
-            const suggestions = await generateSnackSuggestions(profile, craving, activity, mood);
-            setResults(suggestions);
-        } catch (e: any) {
-            setError(e.message);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
+      <div className="mt-6 grid gap-8 md:grid-cols-[15rem_1fr]">
+        <aside className="hidden md:block" aria-label="Filters"><Card className="sticky top-24 p-5">{Filters}</Card></aside>
         <div>
-            <BackButton />
-            <PageTitle title="Snack Generator" subtitle="Get personalized ideas for right now" icon={<SparklesIcon className="h-6 w-6"/>} />
-            <form onSubmit={handleSubmit}>
-                <Card className="p-6 space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium mb-1">What are you craving?</label>
-                        <input type="text" value={craving} onChange={(e) => setCraving(e.target.value)} placeholder="e.g., something salty, sweet, or crunchy" className="w-full p-2 border rounded-md bg-muted" />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium mb-1">Any recent or planned activity?</label>
-                        <input type="text" value={activity} onChange={(e) => setActivity(e.target.value)} placeholder="e.g., Post-workout, movie night, long study session" className="w-full p-2 border rounded-md bg-muted" />
-                    </div>
-                     <div>
-                        <label className="block text-sm font-medium mb-2">How are you feeling?</label>
-                        <div className="flex flex-wrap gap-2">
-                             {moods.map(m => (
-                                 <Button key={m} type="button" variant={mood === m ? 'primary' : 'secondary'} onClick={() => setMood(m)}>{m}</Button>
-                            ))}
-                        </div>
-                    </div>
-                    <Button type="submit" disabled={loading} className="w-full !py-3">
-                        {loading ? <Spinner className="h-5 w-5"/> : 'Generate Snacks'}
-                    </Button>
-                </Card>
-            </form>
-            
-            {error && <ErrorDisplay message={error} />}
-
-            {results.length > 0 && (
-                <div className="mt-8 animate-slide-in-up">
-                    <h2 className="text-2xl font-bold mb-4">Here are some ideas...</h2>
-                    <div className="space-y-4">
-                        {results.map((snack, i) => (
-                             <SnackCard key={i} snack={snack} onClick={() => openSnack(snack)} />
-                        ))}
-                    </div>
-                </div>
-            )}
+          <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">
+            {state.error ? '' : state.loading && !items.length ? 'Searching…' : `${total.toLocaleString()} ${total === 1 ? 'snack' : 'snacks'}${q ? ` for "${q}"` : ''}${category ? ` in ${categoryLabel(category)}` : ''}`}
+          </p>
+          {state.error && <ErrorState message={state.error} onRetry={() => setTick(t => t + 1)} />}
+          {!state.error && !state.loading && items.length === 0 && (
+            <EmptyState icon={<SearchIcon />} title="No snacks found" body={mine ? 'Try fewer words, another category, or switch off "Match my diet and avoid list".' : 'Try fewer words or another category.'} />
+          )}
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+            {items.map(s => <SnackTile key={snackKey(s)} snack={s} onOpen={() => open(s)} note={sort === 'widely_sold' && s.listings ? `${s.listings} barcodes · ${Math.round(s.nutrition?.calories ?? 0)} kcal` : undefined} />)}
+            {state.loading && Array.from({ length: items.length ? 4 : 8 }, (_, i) => <TileSkeleton key={`s${i}`} />)}
+          </div>
+          {!state.loading && items.length < total && (
+            <div className="mt-6 flex justify-center"><Button variant="secondary" onClick={() => load(items.length)}>Show {Math.min(PAGE, total - items.length)} more</Button></div>
+          )}
         </div>
-    );
+      </div>
+    </div>
+  );
 };
 
-const PLAIN: Record<string, string> = { energy_kcal: 'calories', carbohydrates: 'carbs', sugars: 'sugar', fruits_veg_legumes: 'fruit & veg' };
+// =================================================================================
+// IDEAS (generator)
+// =================================================================================
 
-const PredictionCard: React.FC<{ prediction: Prediction }> = ({ prediction }) => {
-    const reasons = prediction.explanation.filter(e => e.direction !== 'neutral' && e.value !== null).slice(0, 4);
-    return (
-        <Card className="p-6">
-            <div className="flex items-center gap-4 mb-4">
-                <GradeBadge grade={prediction.grade} className="h-14 w-14 text-3xl flex-shrink-0" />
-                <div>
-                    <h3 className="text-xl font-bold">Health grade {prediction.grade}</h3>
-                    <p className="text-sm text-muted-foreground">From A (best) to E, based on the nutrition facts per 100 g.</p>
-                </div>
-            </div>
-            <h4 className="text-sm font-semibold mb-2">What stands out</h4>
-            {reasons.length ? (
-                <ul className="space-y-1 text-sm">
-                    {reasons.map(e => (
-                        <li key={e.feature} className="flex items-center gap-2">
-                            <span className={e.direction === 'worse' ? 'text-amber-500' : 'text-green-500'}>{e.direction === 'worse' ? '▼' : '▲'}</span>
-                            <span>{e.level ? `${e.level[0].toUpperCase()}${e.level.slice(1)} ${PLAIN[e.feature] ?? e.label.toLowerCase()}` : e.label}</span>
-                            <span className="text-muted-foreground">{e.unit === 'g' ? fmt(e.value) : Math.round(e.value!)} {e.unit}</span>
-                        </li>
-                    ))}
-                </ul>
-            ) : <p className="text-sm text-muted-foreground">Nothing stands out: a fairly typical snack.</p>}
-            {reasons.length > 0 && <p className="text-xs text-muted-foreground mt-4">▲ helps the grade, ▼ lowers it. High, medium and low use the UK traffic-light levels per 100 g.</p>}
+const CRAVINGS = ['Something sweet', 'Salty', 'Crunchy', 'Chocolate', 'Fruity', 'Creamy'];
+const ACTIVITIES = ['After the gym', 'Study session', 'Movie night', 'Long walk'];
+
+export const IdeasPage = () => {
+  const { profile, recordHistory } = useUser();
+  const open = useOpenSnack();
+  const [craving, setCraving] = useState('');
+  const [activity, setActivity] = useState('');
+  const [mood, setMood] = useState<Mood | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ items: GeneratedSnack[]; rules: string[] } | null>(null);
+
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const r = await generateSnackSuggestions(profile!, craving, activity, mood);
+      setResult(r);
+      recordHistory({ source: 'Ideas', label: [craving, activity, mood && `feeling ${mood.toLowerCase()}`].filter(Boolean).join(', ') || 'Any snack', items: r.items, rules: r.rules, mood: mood || undefined });
+    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div>
+      <PageHeader title="Snack ideas" subtitle="Tell us what you fancy. Every idea fits your diet and skips what you avoid." />
+      <form onSubmit={submit}>
+        <Card className="space-y-6 p-5 md:p-6">
+          <Field label="What are you craving?" htmlFor="craving">
+            <input id="craving" value={craving} onChange={e => setCraving(e.target.value)} placeholder="For example: something crunchy" className={inputClass} />
+            <div className="mt-2 flex flex-wrap gap-2">{CRAVINGS.map(c => <Chip key={c} selected={craving.toLowerCase() === c.toLowerCase()} onClick={() => setCraving(craving === c ? '' : c)}>{c}</Chip>)}</div>
+          </Field>
+          <Field label="What are you up to?" htmlFor="activity">
+            <input id="activity" value={activity} onChange={e => setActivity(e.target.value)} placeholder="For example: after a run" className={inputClass} />
+            <div className="mt-2 flex flex-wrap gap-2">{ACTIVITIES.map(a => <Chip key={a} selected={activity === a} onClick={() => setActivity(activity === a ? '' : a)}>{a}</Chip>)}</div>
+          </Field>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold">How are you feeling?</legend>
+            <div className="flex flex-wrap gap-2">{MOODS.map(m => <Chip key={m} selected={mood === m} onClick={() => setMood(mood === m ? '' : m)}>{m}</Chip>)}</div>
+          </fieldset>
+          <Button type="submit" size="lg" className="w-full" loading={busy}><SparklesIcon className="h-5 w-5" />Show me ideas</Button>
         </Card>
-    );
+      </form>
+      {error && <div className="mt-4"><ErrorState message={error} onRetry={() => submit()} /></div>}
+      {busy && !result && <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <TileSkeleton key={i} />)}</div>}
+      {result && (
+        <section className="mt-8" aria-live="polite">
+          <h2 className="text-xl font-semibold">{result.items.length} ideas for you</h2>
+          {result.items.length ? (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">{result.items.map(s => <SnackTile key={snackKey(s)} snack={s} onOpen={() => open(s, { mood: mood || undefined })} note={s.pantryUses ? `Uses your ${s.pantryUses.join(', ')}` : undefined} />)}</div>
+          ) : <EmptyState title="No ideas fit" body="Nothing matches all your choices. Try another craving, or loosen your diet in Settings." />}
+          <RulesNote rules={result.rules} />
+        </section>
+      )}
+    </div>
+  );
 };
+
+const RulesNote: React.FC<{ rules: string[] }> = ({ rules }) => rules.length ? (
+  <details className="mt-5 rounded-tile bg-sand p-4 text-sm">
+    <summary className="cursor-pointer font-semibold">How we picked these</summary>
+    <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+      {rules.map(r => <li key={r}>{r}</li>)}
+      <li>Ranked 70% by health grade and 30% by your goals, craving, activity, mood and time of day.</li>
+    </ul>
+  </details>
+) : null;
+
+// =================================================================================
+// SNACK DETAIL
+// =================================================================================
 
 export const SnackDetailPage = () => {
-    const { snackId } = useParams<{ snackId: string }>();
-    const location = useLocation();
-    const stateSnack = (location.state as { snack?: GeneratedSnack | SnackDetails } | null)?.snack;
-    const { profile, logSnack } = useUser();
-    const navigate = useNavigate();
-    const openSnack = useOpenSnack();
-    const [details, setDetails] = useState<SnackDetails | null>(null);
-    const [imageFailed, setImageFailed] = useState(false);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    
-    const [isLogging, setIsLogging] = useState(false);
-    const [satisfaction, setSatisfaction] = useState(3);
-    const [mood, setMood] = useState<Mood>('Neutral');
-    const moods: Mood[] = ["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Calm"];
+  const { snackId } = useParams<{ snackId: string }>();
+  const location = useLocation();
+  const navState = location.state as { snack?: GeneratedSnack | SnackDetails; mood?: Mood } | null;
+  const stateSnack = navState?.snack;
+  const { profile, logSnack } = useUser();
+  const navigate = useNavigate();
+  const open = useOpenSnack();
+  const toast = useToast();
+  const [logging, setLogging] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (logging) { logRef.current?.scrollIntoView({ block: 'nearest' }); logRef.current?.focus({ preventScroll: true }); } }, [logging]);
+  const [mood, setMood] = useState<Mood>('Neutral');
+  const [satisfaction, setSatisfaction] = useState(3);
+  const p = profile!;
+  const key = JSON.stringify([p.dietaryPreferences, p.allergies, p.exclusions]);
 
-    useEffect(() => {
-        if (!snackId || !profile) return;
-        setError('');
-        setImageFailed(false);
-        if (stateSnack && !stateSnack.code && !stateSnack.snackId) {
-            // Pantry pair, custom label or a logged snack: its data travels with it, nothing to fetch.
-            setDetails({ ingredients: [], instructions: [], alternatives: [], variations: [], allergyConflicts: [], ...stateSnack } as SnackDetails);
-            setLoading(false);
-            return;
-        }
-        // A barcode, a recipe id or any snack name.
-        setLoading(true);
-        getSnackDetails(snackId, profile)
-            .then(setDetails)
-            .catch(e => setError(e.message))
-            .finally(() => setLoading(false));
-    }, [snackId, profile, stateSnack]);
-    
-    const handleLogSnack = () => {
-        if (!details) return;
-        logSnack(details, mood, satisfaction);
-        setIsLogging(false);
-        navigate('/log');
-    };
-
-    if (loading) {
-        return (
-            <div>
-                <BackButton />
-                <div className="space-y-6">
-                    <SkeletonLoader className="h-10 w-3/4" />
-                    <SkeletonLoader className="h-64 w-full" />
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <SkeletonLoader className="h-48 w-full" />
-                        <SkeletonLoader className="h-48 w-full" />
-                    </div>
-                </div>
-            </div>
-        );
+  const load = useLoad<SnackDetails>(async () => {
+    if (stateSnack && !stateSnack.code && !stateSnack.snackId) {
+      return { ingredients: [], instructions: [], alternatives: [], variations: [], allergyConflicts: [], ...stateSnack } as SnackDetails;
     }
-    
-    if (error) return <div><BackButton/><ErrorDisplay message={error} /></div>;
-    if (!details) return <div><BackButton/>Snack not found.</div>;
+    return getSnackDetails(snackId!, p);
+  }, [snackId, key]);
 
-    const n = details.nutrition;
-    const nutritionData = n ? [
-        { name: 'Protein', value: n.protein },
-        { name: 'Carbs', value: n.carbs },
-        { name: 'Fat', value: n.fat },
-    ] : [];
-    const COLORS = ['#8884d8', '#82ca9d', '#ffc658'];
-    const related = details.classification === 'Healthy' ? details.variationItems : details.alternativeItems;
-    const relatedNames = details.classification === 'Healthy' ? details.variations : details.alternatives;
+  if (load.loading && !load.data) return (
+    <div aria-busy="true">
+      <div className="skeleton aspect-[16/10] w-full !rounded-card md:aspect-[21/9]" />
+      <div className="mt-6 space-y-3"><div className="skeleton h-8 w-2/3" /><div className="skeleton h-4 w-1/3" /><div className="skeleton h-32 w-full" /></div>
+    </div>
+  );
+  if (load.error) return <div><PageHeader title="Snack" back /><ErrorState message={load.error} onRetry={load.retry} /></div>;
+  const d = load.data!;
+  const n = d.nutrition;
+  const why = whyThisPick(d, p, navState?.mood);
+  const related = d.classification === 'Healthy' ? d.variationItems : d.alternativeItems;
+  const macros = n ? [{ k: 'Protein', v: n.protein, c: 'bg-primary' }, { k: 'Carbs', v: n.carbs, c: 'bg-accent' }, { k: 'Fat', v: n.fat, c: 'bg-grade-c' }] : [];
+  const macroTotal = macros.reduce((a, m) => a + m.v, 0) || 1;
+  const allergyHits = d.allergyConflicts.filter(w => p.allergies.some(a => a.toLowerCase().replace(/s$/, '').includes(w) || w.includes(a.toLowerCase().replace(/s$/, ''))));
+  const cmp = compareInput(d);
 
-    return (
-        <div className="animate-fade-in">
-            <BackButton />
-            <div className="space-y-6">
-                <div>
-                     <h1 className="text-4xl font-bold tracking-tight">{details.name}</h1>
-                     <div className="flex items-center gap-2 mt-2">
-                        {details.classification === 'Healthy' ? <CheckCircle2Icon className="h-5 w-5 text-green-500"/> : <AlertTriangleIcon className="h-5 w-5 text-amber-500"/>}
-                        <span className={`font-semibold ${details.classification === 'Healthy' ? 'text-green-500' : 'text-amber-500'}`}>{details.classification}</span>
-                     </div>
-                     <p className="text-muted-foreground mt-1">{details.reason}</p>
-                     {details.description && <p className="mt-3">{details.description}</p>}
-                </div>
+  const confirmLog = () => {
+    logSnack(d, mood, satisfaction);
+    setLogging(false);
+    toast(`Logged ${d.name}`);
+  };
 
-                {details.match && !details.match.exact && (
-                    <Card className="p-4 bg-primary/5 border-primary/20">
-                        <p className="text-sm">Closest match for "{details.match.query}": <span className="font-semibold">{details.match.name}</span>. If that's not it, try a simpler name.</p>
-                    </Card>
-                )}
-                
-                <Card className="p-4 flex justify-center bg-muted/20">
-                    {details.imageUrl && !imageFailed ? (
-                        <img src={details.imageUrl} alt={details.name} onError={() => setImageFailed(true)} className="w-full h-auto max-h-96 object-contain rounded-lg shadow-sm"/>
-                    ) : (
-                        <div className="h-64 flex flex-col items-center justify-center text-muted-foreground bg-muted/30 rounded-lg w-full">
-                            <AppleIcon className="h-16 w-16 opacity-20 mb-2"/>
-                            <span>No image available</span>
-                        </div>
-                    )}
-                </Card>
+  return (
+    <article className="pb-28 md:pb-8">
+      <div className="relative overflow-hidden rounded-card bg-sand shadow-lift">
+        <div className="aspect-[16/11] md:aspect-[21/9]"><SnackPhoto snack={d} eager /></div>
+        <IconButton label="Go back" onClick={() => navigate(-1)} className="absolute left-3 top-3 bg-surface/90 shadow-lift backdrop-blur"><ChevronLeftIcon /></IconButton>
+        <SaveButton snack={d} className="absolute right-3 top-3" />
+      </div>
 
-                {details.allergyConflicts.length > 0 && (
-                    <Card className="p-4 bg-destructive/10 border-destructive/20">
-                        <div className="flex items-center gap-3">
-                            <AlertTriangleIcon className="h-6 w-6 text-destructive"/>
-                            <div>
-                                <h3 className="font-semibold text-destructive">Potential Allergy Alert</h3>
-                                <p className="text-sm text-destructive/80">Conflicts with your profile allergies: {details.allergyConflicts.join(', ')}</p>
-                            </div>
-                        </div>
-                    </Card>
-                )}
-
-                {details.prediction && <PredictionCard prediction={details.prediction} />}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                     <Card className="p-6">
-                        <h3 className="text-xl font-bold mb-3">Ingredients</h3>
-                        {details.ingredients.length ? (<>
-                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                                {details.ingredients.map((ing, i) => <li key={i}>{ing}</li>)}
-                            </ul>
-                            {details.ingredientsIncomplete && <p className="text-sm text-amber-600 dark:text-amber-400 mt-3">This ingredient list may be incomplete.</p>}
-                        </>) : <p className="text-muted-foreground">No ingredient list available for this snack.</p>}
-                    </Card>
-                    {details.instructions.length > 0 ? (
-                        <Card className="p-6">
-                            <h3 className="text-xl font-bold mb-3">Instructions</h3>
-                            <ol className="list-decimal list-inside space-y-2">
-                                {details.instructions.map((step, i) => <li key={i}>{step}</li>)}
-                            </ol>
-                        </Card>
-                    ) : (
-                        <Card className="p-6">
-                            <h3 className="text-xl font-bold mb-3">Diet & Allergens</h3>
-                            {details.diet ? (
-                                <ul className="space-y-1 text-sm">
-                                    {([['vegan', 'Vegan'], ['vegetarian', 'Vegetarian'], ['gluten_free', 'Gluten-free']] as const).map(([k, label]) => (
-                                        <li key={k} className="flex items-center gap-2">
-                                            {details.diet![k] ? <CheckCircle2Icon className="h-4 w-4 text-green-500"/> : <span className="w-4 text-center text-muted-foreground">–</span>}
-                                            <span>{label}{details.diet![k] ? '' : ': not labelled'}</span>
-                                        </li>
-                                    ))}
-                                    <li className="pt-2">Allergens on the label: <span className="text-muted-foreground">{details.allergensDeclared?.length ? details.allergensDeclared.join(', ') : 'Not provided for this product — check the pack'}</span></li>
-                                </ul>
-                            ) : <p className="text-sm text-muted-foreground">No diet labels for this snack.</p>}
-                            <p className="text-xs text-muted-foreground mt-3">Always check the pack for allergens.</p>
-                        </Card>
-                    )}
-                     <Card className="p-6">
-                        <h3 className="text-xl font-bold mb-3">Nutrition Facts</h3>
-                        {n ? (<>
-                            <p className="text-muted-foreground mb-4">Calories: <span className="font-bold text-foreground">{Math.round(n.calories)}</span> kcal per 100 g{details.servingG ? ` · serving ${fmt(details.servingG)} g` : ''}</p>
-                            {details.perServing && (
-                                <p className="text-sm text-muted-foreground -mt-2 mb-4">Per serving{details.servingSize ? ` (${details.servingSize})` : ''}: <span className="font-semibold text-foreground">{Math.round(details.perServing.calories ?? 0)} kcal</span>{details.servings ? `, makes ${details.servings} serving${details.servings === 1 ? '' : 's'}` : ''}</p>
-                            )}
-                            <ResponsiveContainer width="100%" height={150}>
-                                <PieChart>
-                                    <Pie data={nutritionData} cx="50%" cy="50%" outerRadius={60} dataKey="value" label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}>
-                                        {nutritionData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
-                                    </Pie>
-                                    <Tooltip formatter={(value, name) => [`${fmt(Number(value))} g`, name]} />
-                                </PieChart>
-                            </ResponsiveContainer>
-                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm mt-2">
-                                <span className="text-muted-foreground">Sugars</span><span className="text-right">{fmt(n.sugar)} g</span>
-                                <span className="text-muted-foreground">Saturated fat</span><span className="text-right">{fmt(n.saturatedFat)} g</span>
-                                <span className="text-muted-foreground">Fibre</span><span className="text-right">{fmt(n.fiber)} g</span>
-                                <span className="text-muted-foreground">Salt</span><span className="text-right">{fmt(n.salt)} g</span>
-                            </div>
-                            {details.source && <p className="text-xs text-muted-foreground mt-3">Data: {details.source}</p>}
-                        </>) : <p className="text-muted-foreground">No nutrition data stored for this snack.</p>}
-                    </Card>
-                    <Card className="p-6">
-                        <h3 className="text-xl font-bold mb-3">{details.classification === 'Healthy' ? 'Variations' : 'Healthier Alternatives'}</h3>
-                        {related?.length ? (
-                            <ul className="space-y-2">
-                                {related.map(item => (
-                                    <li key={item.code ?? item.name}>
-                                        <button onClick={() => openSnack(item)} className="flex w-full items-center gap-2 text-left text-muted-foreground hover:text-foreground">
-                                            {item.prediction && <GradeBadge grade={item.prediction.grade} className="h-6 w-6 text-xs flex-shrink-0" />}
-                                            <span className="flex-1">{item.name}</span>
-                                            <ChevronRightIcon className="h-4 w-4" />
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        ) : relatedNames.length ? (
-                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                                {relatedNames.map((item, i) => <li key={i}>{item}</li>)}
-                            </ul>
-                        ) : <p className="text-muted-foreground">No similar snacks that fit your profile right now.</p>}
-                        {related?.length ? <p className="text-xs text-muted-foreground mt-3">{details.classification === 'Healthy' ? 'Similar snacks with the same or a better health grade.' : 'Similar snacks with a better health grade.'}</p> : null}
-                    </Card>
-                </div>
-                
-                {!isLogging ? (
-                    <Button onClick={() => setIsLogging(true)} className="w-full !py-3">Log This Snack</Button>
-                ) : (
-                    <Card className="p-6 animate-slide-in-up">
-                        <h3 className="text-xl font-bold mb-4">Log Your Snack</h3>
-                        <div className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium mb-2">How do you feel?</label>
-                                 <div className="flex flex-wrap gap-2">
-                                    {moods.map(m => (
-                                        <Button key={m} type="button" variant={mood === m ? 'primary' : 'secondary'} onClick={() => setMood(m)}>{m}</Button>
-                                    ))}
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium mb-1">Satisfaction (1-5)</label>
-                                <div className="flex items-center gap-2">
-                                    <span>😕</span>
-                                    <input type="range" min="1" max="5" value={satisfaction} onChange={e => setSatisfaction(parseInt(e.target.value))} className="w-full"/>
-                                    <span>😋</span>
-                                </div>
-                            </div>
-                            <div className="flex gap-4">
-                                <Button onClick={() => setIsLogging(false)} variant="secondary" className="w-full">Cancel</Button>
-                                <Button onClick={handleLogSnack} className="w-full">Confirm Log</Button>
-                            </div>
-                        </div>
-                    </Card>
-                )}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+        <div className="min-w-0 space-y-6">
+          <header>
+            <p className="text-sm font-medium text-muted-foreground">{kindLabel(d)}{d.brand ? ` · ${d.brand}` : ''}</p>
+            <h1 className="mt-1 text-[2rem] font-bold leading-tight md:text-[2.6rem]">{d.name}</h1>
+            {d.description && <p className="mt-2 max-w-prose text-muted-foreground">{d.description}</p>}
+            <div className="mt-4 flex flex-wrap items-center gap-4">
+              <GradeScale grade={d.grade} size="lg" />
+              <p className="max-w-xs text-sm text-muted-foreground">{d.reason || 'Health grade from its nutrition per 100 g.'}{d.officialGrade && d.officialGrade !== d.grade ? ` The pack shows Nutri-Score ${d.officialGrade}.` : ''}</p>
             </div>
+          </header>
+
+          {d.match && !d.match.exact && <Notice>Closest match for "{d.match.query}": <strong>{d.match.name}</strong>. Not it? Try a simpler name.</Notice>}
+          {d.allergyConflicts.length > 0 && (
+            <Notice tone="warn"><strong>{allergyHits.length ? 'Allergy alert' : 'Contains something you avoid'}:</strong> its label or ingredients mention {d.allergyConflicts.join(', ')}.</Notice>
+          )}
+
+          {why.length > 0 && (
+            <Card className="p-5">
+              <h2 className="text-lg font-semibold">Why this snack</h2>
+              <ul className="mt-3 space-y-2.5">
+                {why.map(r => (
+                  <li key={r.text} className="flex gap-3 text-[0.95rem]">
+                    {r.tone === 'good' ? <CheckCircle2Icon className="mt-0.5 h-5 w-5 shrink-0 text-ok" /> : r.tone === 'warn' ? <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-danger" /> : <InfoIcon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />}
+                    <span>{r.text}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-muted-foreground">High and low use the UK traffic-light levels per 100 g. The grade comes from a model trained on Open Food Facts Nutri-Scores.</p>
+            </Card>
+          )}
+
+          {d.ingredients.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-xl font-semibold">Ingredients</h2>
+              {d.kind === 'recipe' || d.kind === 'pairing' ? (
+                <ul className="grid gap-2 sm:grid-cols-2">{d.ingredients.map((x, i) => <li key={i} className="rounded-tile bg-sand px-4 py-3 text-sm">{x}</li>)}</ul>
+              ) : <p className="text-[0.95rem] leading-relaxed text-muted-foreground">{d.ingredients.join(', ')}</p>}
+              {d.ingredientsIncomplete && <p className="mt-2 text-sm text-danger">This ingredient list may be incomplete. Check the pack.</p>}
+            </section>
+          )}
+          {d.ingredients.length === 0 && d.kind === 'product' && <Notice>No ingredient list in Open Food Facts for this product, so allergy checks rely on its name and label.</Notice>}
+
+          {d.instructions.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-xl font-semibold">Steps</h2>
+              <ol className="space-y-3">{d.instructions.map((s, i) => (
+                <li key={i} className="flex gap-3"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</span><span className="pt-0.5">{s}</span></li>
+              ))}</ol>
+            </section>
+          )}
         </div>
-    );
+
+        <aside className="space-y-6">
+          {n && (
+            <Card className="p-5">
+              <h2 className="text-lg font-semibold">Nutrition per 100 g</h2>
+              <p className="tabular mt-1 font-display text-3xl font-bold">{Math.round(n.calories)} <span className="text-base font-semibold text-muted-foreground">kcal</span></p>
+              {d.perServing && <p className="text-sm text-muted-foreground">Per serving{d.servingSize ? ` (${d.servingSize})` : ''}: {Math.round(d.perServing.calories ?? 0)} kcal{d.servings ? `, makes ${d.servings}` : ''}</p>}
+              {!d.perServing && d.servingG && <p className="text-sm text-muted-foreground">Pack serving: {fmt(d.servingG)} g = {Math.round(n.calories * d.servingG / 100)} kcal</p>}
+              <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-sand" role="img" aria-label={`Protein ${fmt(n.protein)} g, carbs ${fmt(n.carbs)} g, fat ${fmt(n.fat)} g`}>
+                {macros.map(m => <span key={m.k} className={m.c} style={{ width: `${(m.v / macroTotal) * 100}%` }} />)}
+              </div>
+              <dl className="tabular mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                {macros.map(m => <div key={m.k} className="flex justify-between"><dt className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${m.c}`} />{m.k}</dt><dd className="font-semibold">{fmt(m.v)} g</dd></div>)}
+                <div className="flex justify-between"><dt className="text-muted-foreground">Sugars</dt><dd>{fmt(n.sugar)} g</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">Saturated fat</dt><dd>{fmt(n.saturatedFat)} g</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">Fibre</dt><dd>{fmt(n.fiber)} g</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">Salt</dt><dd>{fmt(n.salt)} g</dd></div>
+              </dl>
+            </Card>
+          )}
+          {d.diet && (
+            <Card className="p-5">
+              <h2 className="text-lg font-semibold">Diet and allergens</h2>
+              <ul className="mt-3 space-y-2 text-sm">
+                {([['vegan', 'Vegan'], ['vegetarian', 'Vegetarian'], ['gluten_free', 'Gluten-free']] as const).map(([k, label]) => (
+                  <li key={k} className="flex items-center gap-2">{d.diet![k] ? <CheckCircle2Icon className="h-4 w-4 text-ok" /> : <XIcon className="h-4 w-4 text-muted-foreground" />}{label}{d.diet![k] ? '' : d.kind === 'product' ? ': not on the label' : ': no'}</li>
+                ))}
+              </ul>
+              <p className="mt-3 text-sm">Allergens: <span className="text-muted-foreground">{d.allergensDeclared?.length ? d.allergensDeclared.join(', ') : d.kind === 'product' ? 'not provided for this product' : 'none found in the ingredients'}</span></p>
+            </Card>
+          )}
+          {d.source && <p className="text-xs leading-relaxed text-muted-foreground">Data: {d.source}{d.kind === 'product' ? '. Product data © Open Food Facts contributors (ODbL); photo CC BY-SA.' : ''}</p>}
+        </aside>
+      </div>
+
+      {related && related.length > 0 && (
+        <Section title={d.classification === 'Healthy' ? 'Similar snacks' : 'Healthier alternatives'}>
+          <p className="-mt-1 mb-3 text-sm text-muted-foreground">{d.classification === 'Healthy' ? 'The same kind of snack with the same or a better grade.' : 'The same kind of snack with a better grade.'}</p>
+          <Rail label="Related snacks">{related.map(s => <RailItem key={snackKey(s)}><SnackTile snack={s} onOpen={() => open(s)} /></RailItem>)}</Rail>
+        </Section>
+      )}
+
+      {logging && (
+        <Card className="mt-6 animate-rise scroll-mb-40 p-5" aria-label="Log this snack" tabIndex={-1}
+          ref={logRef}>
+          <h2 className="text-lg font-semibold">Log {d.name}</h2>
+          <fieldset className="mt-3"><legend className="mb-2 text-sm font-semibold">How do you feel?</legend>
+            <div className="flex flex-wrap gap-2">{MOODS.map(m => <Chip key={m} selected={mood === m} onClick={() => setMood(m)}>{m}</Chip>)}</div></fieldset>
+          <fieldset className="mt-4"><legend className="mb-2 text-sm font-semibold">How much did you enjoy it?</legend>
+            <Segmented<string> label="Enjoyment from 1 to 5" value={String(satisfaction)} onChange={v => setSatisfaction(Number(v))} options={[1, 2, 3, 4, 5].map(i => ({ value: String(i), label: String(i) }))} /></fieldset>
+          <div className="mt-5 flex gap-3"><Button variant="secondary" onClick={() => setLogging(false)}>Cancel</Button><Button onClick={confirmLog}>Log snack</Button></div>
+        </Card>
+      )}
+
+      <div className="fixed inset-x-0 bottom-[4.75rem] z-30 border-t border-line bg-background/95 px-4 py-3 backdrop-blur md:static md:mt-8 md:border-0 md:bg-transparent md:p-0">
+        <div className="mx-auto flex max-w-3xl gap-3 md:mx-0">
+          <Button className="flex-1 md:flex-none" onClick={() => setLogging(true)} disabled={logging}><PlusIcon className="h-5 w-5" />Log this snack</Button>
+          {cmp && <Button variant="secondary" className="flex-1 md:flex-none" onClick={() => navigate('/compare', { state: { add: d } })}><ScaleIcon className="h-5 w-5" />Compare</Button>}
+        </div>
+      </div>
+    </article>
+  );
+};
+
+// =================================================================================
+// SAVED, HISTORY, LOG
+// =================================================================================
+
+export const SavedPage = () => {
+  const { saved } = useUser();
+  const open = useOpenSnack();
+  const navigate = useNavigate();
+  return (
+    <div>
+      <PageHeader title="Saved snacks" subtitle={saved.length ? `${saved.length} saved, newest first.` : undefined} />
+      {saved.length ? (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{saved.map(x => <SnackTile key={snackKey(x.snack)} snack={x.snack} onOpen={() => open(x.snack)} />)}</div>
+      ) : <EmptyState icon={<HeartIcon />} title="Nothing saved yet" body="Tap the heart on any snack to keep it here." action={<Button onClick={() => navigate('/discover')}>Discover snacks</Button>} />}
+    </div>
+  );
+};
+
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+export const HistoryPage = () => {
+  const { history, clearHistory } = useUser();
+  const open = useOpenSnack();
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div>
+      <PageHeader title="Suggestion history" subtitle="Every set of ideas you were shown, so you can find one again."
+        action={history.length ? <Button variant={confirm ? 'danger' : 'ghost'} size="sm" onClick={() => (confirm ? (clearHistory(), setConfirm(false)) : setConfirm(true))}>{confirm ? 'Tap again to clear' : 'Clear'}</Button> : undefined} />
+      {history.length ? (
+        <ol className="space-y-4">
+          {history.map(h => (
+            <li key={h.id}><Card className="p-4">
+              <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold text-foreground">{h.source}</span>{when(h.at)}</p>
+              <h2 className="mt-1 font-semibold">{h.label}</h2>
+              <div className="mt-2 divide-y divide-line/60">{h.items.map(s => <SnackRow key={snackKey(s)} snack={s} onOpen={() => open(s, { mood: h.mood })} />)}</div>
+            </Card></li>
+          ))}
+        </ol>
+      ) : <EmptyState icon={<HistoryIcon />} title="No suggestions yet" body="Ideas, journal picks, scans and pantry ideas will show up here." action={<Button onClick={() => navigate('/ideas')}>Get snack ideas</Button>} />}
+    </div>
+  );
 };
 
 export const LogPage = () => {
-    const { loggedSnacks } = useUser();
-    const navigate = useNavigate();
-    const openSnack = useOpenSnack();
+  const { loggedSnacks, removeLog } = useUser();
+  const open = useOpenSnack();
+  const navigate = useNavigate();
+  const toast = useToast();
+  return (
+    <div>
+      <PageHeader title="Snack log" subtitle="What you ate, when, and how you felt." action={<Link to="/stats" className="press inline-flex h-10 items-center gap-2 rounded-full bg-sand px-4 text-sm font-semibold"><BarChartIcon className="h-4 w-4" />Stats</Link>} />
+      {loggedSnacks.length ? (
+        <Card className="divide-y divide-line/60 p-2">
+          {loggedSnacks.map(l => (
+            <SnackRow key={l.id} snack={l.snack} onOpen={() => open(l.snack)} meta={`${when(l.timestamp)} · ${l.mood} · ${snackCalories(l.snack)} kcal`}
+              trailing={<IconButton label={`Delete ${l.snack.name} from the log`} onClick={() => { removeLog(l.id); toast('Removed from the log', 'info'); }}><Trash2Icon className="h-4 w-4" /></IconButton>} />
+          ))}
+        </Card>
+      ) : <EmptyState icon={<BookOpenIcon />} title="Nothing logged yet" body="Open any snack and tap Log this snack." action={<Button onClick={() => navigate('/discover')}>Find a snack</Button>} />}
+    </div>
+  );
+};
 
-    return (
+// =================================================================================
+// SCAN
+// =================================================================================
+
+const CameraView: React.FC<{ onCapture: (file: File) => void; onClose: () => void; onError: (m: string) => void }> = ({ onCapture, onClose, onError }) => {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+        if (video.current) video.current.srcObject = stream;
+      } catch {
+        onError("We couldn't open a camera. Allow camera access in the browser, or upload a photo instead.");
+        onClose();
+      }
+    })();
+    return () => stream?.getTracks().forEach(t => t.stop());
+  }, [onClose, onError]);
+  const capture = () => {
+    const v = video.current;
+    if (!v || !v.videoWidth) return;
+    const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    c.toBlob(b => b && onCapture(new File([b], 'capture.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.9);
+  };
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="Camera">
+      <video ref={video} autoPlay playsInline muted className="h-full w-full flex-1 object-cover" />
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-6 bg-gradient-to-t from-black/70 p-8">
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <button type="button" aria-label="Take photo" onClick={capture} className="press h-16 w-16 rounded-full border-4 border-white bg-accent" />
+      </div>
+    </div>
+  );
+};
+
+export const ScanPage = () => {
+  const { profile, recordHistory } = useUser();
+  const navigate = useNavigate();
+  const open = useOpenSnack();
+  const [image, setImage] = useState<{ src: string; file: File } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [error, setError] = useState('');
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (result || error) resultRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [result, error]);
+  const [camera, setCamera] = useState(false);
+  const [barcode, setBarcode] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const closeCamera = useCallback(() => setCamera(false), []);
+
+  const pick = (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setError('That file is not a photo. Choose a JPG or PNG.'); return; }
+    if (image) URL.revokeObjectURL(image.src);
+    setImage({ src: URL.createObjectURL(file), file });
+    setResult(null); setError('');
+  };
+  const analyse = async () => {
+    if (!image) return;
+    setBusy(true); setError(''); setResult(null);
+    try {
+      const r = await classifySnackFromImage(image.file, profile!);
+      setResult(r);
+      const items = r.snack ? [r.snack] : (r.photo?.guesses.map(g => g.snack).filter(Boolean) as GeneratedSnack[]);
+      if (items.length) recordHistory({ source: 'Scan', label: r.fromBarcode ? 'Barcode scan' : r.snack ? 'Photo scan' : 'Photo scan: best guesses', items });
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div>
+      <PageHeader title="Scan a snack" subtitle="Photograph a barcode for packaged food, or the snack itself. Photos go only to Smart Snack's own server, never to an outside service." />
+      {camera && <CameraView onCapture={f => { setCamera(false); pick(f); }} onClose={closeCamera} onError={setError} />}
+      <div className="grid gap-6 lg:grid-cols-2">
         <div>
-            <BackButton />
-            <PageTitle title="Snack Log" subtitle="Your snacking history" icon={<BookOpenIcon className="h-6 w-6"/>} />
-            <div className="space-y-4">
-                {loggedSnacks.length > 0 ? loggedSnacks.map(log => (
-                    <Card key={log.id} className="p-4 cursor-pointer" onClick={() => openSnack(log.snack)}>
-                        <div className="flex justify-between items-start gap-4">
-                           <div className="flex-1">
-                                <h3 className="font-bold">{log.snack.name}</h3>
-                                <p className="text-sm text-muted-foreground">{new Date(log.timestamp).toLocaleString()}</p>
-                           </div>
-                           <div className="text-right">
-                                <span className={`px-2 py-1 rounded-full text-xs font-semibold ${log.snack.classification === 'Healthy' ? 'bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'}`}>
-                                    {log.snack.classification}
-                                </span>
-                                <p className="text-sm text-muted-foreground mt-1">Mood: {log.mood}</p>
-                           </div>
-                        </div>
-                    </Card>
-                )) : (
-                     <Card className="p-8 text-center border-dashed">
-                        <p className="text-muted-foreground">You haven't logged any snacks yet.</p>
-                        <Button onClick={() => navigate('/generator')} className="mt-4">Find a snack to log</Button>
-                    </Card>
-                )}
-            </div>
-        </div>
-    );
-};
-
-export const AnalyticsPage = () => {
-    const { loggedSnacks } = useUser();
-
-    const chartData = useMemo(() => {
-        const healthData = loggedSnacks.reduce((acc, log) => {
-            acc[log.snack.classification] = (acc[log.snack.classification] || 0) + 1;
-            return acc;
-        }, {} as Record<string, number>);
-
-        const moodData = loggedSnacks.reduce((acc, log) => {
-            acc[log.mood] = (acc[log.mood] || 0) + 1;
-            return acc;
-        }, {} as Record<string, number>);
-
-        const timeData = loggedSnacks
-            .map(log => ({ ...log, date: new Date(log.timestamp).toLocaleDateString() }))
-            .reduce((acc, log) => {
-                const entry = acc.find(d => d.date === log.date);
-                if (entry) {
-                    entry.count++;
-                    entry.calories += snackCalories(log.snack);
-                } else {
-                    acc.push({ date: log.date, count: 1, calories: snackCalories(log.snack) });
-                }
-                return acc;
-            }, [] as { date: string; count: number; calories: number }[]).reverse();
-        
-        return {
-            health: Object.entries(healthData).map(([name, value]) => ({ name, value })),
-            moods: Object.entries(moodData).map(([name, value]) => ({ name, value })),
-            timeline: timeData
-        };
-    }, [loggedSnacks]);
-
-    const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
-
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="Your Analytics" subtitle="Insights into your snacking habits" icon={<BarChartIcon className="h-6 w-6"/>} />
-             {loggedSnacks.length === 0 ? (
-                 <Card className="p-8 text-center border-dashed">
-                    <p className="text-muted-foreground">Not enough data to show analytics.</p>
-                    <p className="text-sm text-muted-foreground">Log some snacks to see your stats!</p>
-                </Card>
-             ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                    <Card className="p-6">
-                        <h3 className="text-xl font-bold mb-4">Health Breakdown</h3>
-                        <ResponsiveContainer width="100%" height={250}>
-                             <PieChart>
-                                <Pie data={chartData.health} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
-                                     {chartData.health.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.name === 'Healthy' ? COLORS[1] : COLORS[3]} />)}
-                                </Pie>
-                                <Tooltip />
-                                <Legend />
-                            </PieChart>
-                        </ResponsiveContainer>
-                    </Card>
-                    <Card className="p-6">
-                        <h3 className="text-xl font-bold mb-4">Moods at Snack Time</h3>
-                        <ResponsiveContainer width="100%" height={250}>
-                            <PieChart>
-                                <Pie data={chartData.moods} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
-                                    {chartData.moods.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
-                                </Pie>
-                                <Tooltip />
-                                <Legend />
-                            </PieChart>
-                        </ResponsiveContainer>
-                    </Card>
-                    <Card className="p-6 lg:col-span-2">
-                        <h3 className="text-xl font-bold mb-4">Snack Timeline</h3>
-                         <ResponsiveContainer width="100%" height={300}>
-                            <LineChart data={chartData.timeline}>
-                                <CartesianGrid strokeDasharray="3 3" />
-                                <XAxis dataKey="date" />
-                                <YAxis yAxisId="left" stroke="#8884d8" />
-                                <YAxis yAxisId="right" orientation="right" stroke="#82ca9d" />
-                                <Tooltip />
-                                <Legend />
-                                <Line yAxisId="left" type="monotone" dataKey="count" name="Snacks" stroke="#8884d8" activeDot={{ r: 8 }} />
-                                <Line yAxisId="right" type="monotone" dataKey="calories" name="Calories" stroke="#82ca9d" />
-                            </LineChart>
-                        </ResponsiveContainer>
-                    </Card>
-                </div>
-             )}
-        </div>
-    );
-};
-
-
-const CameraView: React.FC<{ onCapture: (dataUrl: string) => void; onClose: () => void; onError: (message: string) => void }> = ({ onCapture, onClose, onError }) => {
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-
-    useEffect(() => {
-        let stream: MediaStream | null = null;
-        
-        const startCamera = async () => {
-            try {
-                const constraints = { video: { facingMode: { exact: "environment" } } };
-                stream = await navigator.mediaDevices.getUserMedia(constraints);
-                 if (videoRef.current) videoRef.current.srcObject = stream;
-            } catch (err) {
-                try {
-                    const fallbackConstraints = { video: true };
-                    stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
-                    if (videoRef.current) videoRef.current.srcObject = stream;
-                } catch (finalErr) {
-                    onError("Could not open a camera. Check the browser's camera permission, or upload a photo instead.");
-                    onClose();
-                }
-            }
-        };
-
-        startCamera();
-
-        return () => {
-            stream?.getTracks().forEach(track => track.stop());
-        };
-    }, [onClose, onError]);
-
-    const handleCapture = () => {
-        if (videoRef.current && canvasRef.current) {
-            const context = canvasRef.current.getContext('2d');
-            if (context) {
-                canvasRef.current.width = videoRef.current.videoWidth;
-                canvasRef.current.height = videoRef.current.videoHeight;
-                context.drawImage(videoRef.current, 0, 0);
-                const dataUrl = canvasRef.current.toDataURL('image/jpeg');
-                onCapture(dataUrl);
-            }
-        }
-    };
-    
-    return (
-        <div className="fixed inset-0 bg-black/80 flex flex-col items-center justify-center z-50 animate-fade-in">
-            <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover"></video>
-            <canvas ref={canvasRef} className="hidden"></canvas>
-            <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/50 to-transparent flex justify-center gap-4">
-                <Button onClick={handleCapture} className="!rounded-full h-16 w-16 !p-0 border-4 border-white bg-primary/50 flex items-center justify-center">
-                    <CameraIcon className="h-8 w-8 text-white" />
-                </Button>
-                 <Button onClick={onClose} variant="secondary" className="absolute right-4 bottom-8">Cancel</Button>
-            </div>
-        </div>
-    );
-};
-
-export const ImageClassifierPage = () => {
-    const [image, setImage] = useState<{ src: string, file: File } | null>(null);
-    const [isDragging, setIsDragging] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [result, setResult] = useState<ScanResult | null>(null);
-    const [error, setError] = useState('');
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const navigate = useNavigate();
-    const openSnack = useOpenSnack();
-    const [showCamera, setShowCamera] = useState(false);
-    const [barcode, setBarcode] = useState('');
-    const closeCamera = useCallback(() => setShowCamera(false), []);
-    
-    const fileToDataUrl = (file: File): Promise<string> => {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-    };
-    
-    const handleFileSelect = async (selectedFile: File) => {
-        if (selectedFile && selectedFile.type.startsWith('image/')) {
-            const src = await fileToDataUrl(selectedFile);
-            setImage({ src, file: selectedFile });
-            setResult(null);
-            setError('');
-        }
-    };
-
-    const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsDragging(false);
-        const file = e.dataTransfer.files[0];
-        if (file) handleFileSelect(file);
-    };
-
-    const handleAnalyze = async () => {
-        if (!image) return;
-        setLoading(true);
-        setError('');
-        setResult(null);
-        try {
-            setResult(await classifySnackFromImage(image.file));
-        } catch (e: any) {
-            setError(e.message);
-        } finally {
-            setLoading(false);
-        }
-    };
-    
-    const handleCameraCapture = async (dataUrl: string) => {
-        setShowCamera(false);
-        const res = await fetch(dataUrl);
-        const blob = await res.blob();
-        handleFileSelect(new File([blob], "capture.jpg", { type: "image/jpeg" }));
-    }
-
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="Scan a Snack" subtitle="Use your camera or upload an image" icon={<CameraIcon className="h-6 w-6"/>} />
-            
-            {showCamera && <CameraView onCapture={handleCameraCapture} onClose={closeCamera} onError={setError} />}
-
-            <div
-                onDragEnter={(e) => { e.preventDefault(); setIsDragging(true); }}
-                onDragLeave={(e) => { e.preventDefault(); setIsDragging(false); }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={handleDrop}
-                className={`relative border-2 border-dashed rounded-2xl p-4 transition-colors duration-300 ${isDragging ? 'border-primary bg-primary/10' : 'border-muted-foreground/30'}`}
-            >
-                <div className="flex flex-col items-center justify-center min-h-[250px] text-center">
-                    {image ? (
-                        <img src={image.src} alt="Uploaded snack" className="max-h-64 object-contain rounded-lg" />
-                    ) : (
-                        <div className="text-muted-foreground">
-                            <CameraIcon className="h-12 w-12 mx-auto mb-2"/>
-                            <p className="font-semibold">Drag & drop an image here</p>
-                            <p className="text-sm">or click to upload</p>
-                        </div>
-                    )}
-                </div>
-                <input 
-                    type="file" 
-                    accept="image/*" 
-                    ref={fileInputRef} 
-                    onChange={(e) => {
-                        if (e.target.files) handleFileSelect(e.target.files[0]);
-                        // Reset input value so same file can be selected again if cleared
-                        e.target.value = '';
-                    }} 
-                    className="hidden" 
-                />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                 <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Upload Image</Button>
-                 <Button variant="secondary" onClick={() => setShowCamera(true)}>Use Your Camera</Button>
-            </div>
-            <p className="text-sm text-muted-foreground mt-2">Take a clear photo of the snack, or of its barcode for packaged food. Photos stay with this app: no online AI service sees them.</p>
-
-            <form className="flex gap-2 mt-4" onSubmit={(e) => { e.preventDefault(); if (/^\d{4,14}$/.test(barcode.trim())) navigate(`/snack/${barcode.trim()}`); else setError('A barcode is 4 to 14 digits. Check the number and try again.'); }}>
-                <input type="text" inputMode="numeric" value={barcode} onChange={e => setBarcode(e.target.value)} placeholder="Or type the barcode, e.g. 3017620422003" className="w-full p-2 border rounded-md bg-muted" />
-                <Button type="submit" variant="secondary" className="whitespace-nowrap">Look Up</Button>
-            </form>
-            
-            {image && (
-                 <div className="mt-4 flex flex-col gap-2">
-                    <Button onClick={handleAnalyze} disabled={loading}>
-                        {loading ? <Spinner className="h-5 w-5"/> : 'Analyze Snack'}
-                    </Button>
-                    <Button onClick={() => { setImage(null); setResult(null); }} variant="ghost">Clear Image</Button>
-                </div>
+          <div onDragEnter={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { e.preventDefault(); setDragging(false); }}
+            onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]); }}
+            className={`grid min-h-[16rem] place-items-center overflow-hidden rounded-card border-2 border-dashed p-4 transition-colors ${dragging ? 'border-primary bg-primary-soft' : 'border-line bg-surface'}`}>
+            {image ? <img src={image.src} alt="Your photo" className="max-h-72 rounded-tile object-contain" /> : (
+              <div className="text-center text-muted-foreground">
+                <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-accent text-accent-foreground"><ScanIcon className="h-7 w-7" /></span>
+                <p className="font-semibold text-foreground">Drop a photo here</p>
+                <p className="text-sm">or use the buttons below</p>
+              </div>
             )}
-
-            {error && <ErrorDisplay message={error}/>}
-            
-            {result?.snack && (
-                <div className="mt-6 animate-slide-in-up">
-                    <h2 className="text-2xl font-bold mb-4">{result.fromBarcode ? 'We found it' : `Looks like ${result.snack.name.toLowerCase()}`}</h2>
-                    <SnackCard snack={result.snack} onClick={() => openSnack(result.snack!)}/>
-                    {result.photo && <p className="text-xs text-muted-foreground mt-3">Recognised from the photo. Nutrition is for a typical {result.snack.name.toLowerCase()}, per 100 g.</p>}
-                </div>
-            )}
-
-            {result && !result.snack && result.photo && (
-                <div className="mt-6 animate-slide-in-up">
-                    {result.photo.isFood ? (<>
-                        <h2 className="text-2xl font-bold mb-1">We're not sure what this is</h2>
-                        <p className="text-muted-foreground mb-4">Here are our best guesses. Tap the right one, or try a closer photo.</p>
-                        <div className="space-y-4">
-                            {result.photo.guesses.filter(g => g.snack).map(g => (
-                                <SnackCard key={g.label} snack={g.snack!} onClick={() => openSnack(g.snack!)} />
-                            ))}
-                        </div>
-                    </>) : (
-                        <ErrorDisplay message="We couldn't spot a snack in this photo. Try a closer shot of the food, or of its barcode." />
-                    )}
-                </div>
-            )}
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <Button variant="secondary" onClick={() => fileRef.current?.click()}>Upload a photo</Button>
+            <Button variant="secondary" onClick={() => setCamera(true)}><CameraIcon className="h-5 w-5" />Use camera</Button>
+          </div>
+          {image && <div className="mt-3 flex gap-3"><Button className="flex-1" loading={busy} onClick={analyse}>Check this snack</Button><Button variant="ghost" onClick={() => { URL.revokeObjectURL(image.src); setImage(null); setResult(null); }}>Clear</Button></div>}
+          <form className="mt-6" onSubmit={e => { e.preventDefault(); const b = barcode.trim(); if (/^\d{4,14}$/.test(b)) navigate(`/snack/${b}`); else setError('A barcode is 4 to 14 digits. Check the number and try again.'); }}>
+            <Field label="Or type the barcode" htmlFor="barcode" hint="The numbers under the bars, for example 3017620422003">
+              <div className="flex gap-2"><input id="barcode" inputMode="numeric" autoComplete="off" value={barcode} onChange={e => setBarcode(e.target.value)} className={inputClass} /><Button type="submit" variant="secondary">Look up</Button></div>
+            </Field>
+          </form>
         </div>
-    );
+        <div aria-live="polite" ref={resultRef} className="scroll-mb-28">
+          {error && <ErrorState message={error} />}
+          {busy && <Card className="p-6"><Loading label="Reading the photo (the first photo takes a few seconds)" /></Card>}
+          {result?.snack && (
+            <div className="animate-rise">
+              <h2 className="mb-3 text-xl font-semibold">{result.fromBarcode ? 'Found it' : `Looks like ${result.snack.name.toLowerCase()}`}</h2>
+              <div className="max-w-xs"><SnackTile snack={result.snack} onOpen={() => open(result.snack!)} /></div>
+              {result.photo && <p className="mt-3 text-sm text-muted-foreground">Recognised from the photo. Nutrition is for a typical {result.snack.name.toLowerCase()}, per 100 g, not the portion in your photo.</p>}
+            </div>
+          )}
+          {result && !result.snack && result.photo && (result.photo.isFood ? (
+            <div className="animate-rise">
+              <h2 className="text-xl font-semibold">We're not sure what this is</h2>
+              <p className="mb-3 text-muted-foreground">Our best guesses. Tap the right one, or try a closer photo.</p>
+              <Card className="divide-y divide-line/60 p-2">{result.photo.guesses.filter(g => g.snack).map(g => (
+                <SnackRow key={g.label} snack={g.snack!} onOpen={() => open(g.snack!)} meta={`${Math.round(g.probability * 100)}% likely`} />
+              ))}</Card>
+            </div>
+          ) : <ErrorState message="We couldn't spot a snack in this photo. Try a closer shot of the food or its barcode." />)}
+          {!result && !busy && !error && <Notice>Packaged snack? A sharp photo of the barcode gives the exact product. Without one, we name the snack from 191 common snacks and show a typical version's nutrition.</Notice>}
+        </div>
+      </div>
+    </div>
+  );
 };
+
+// =================================================================================
+// PANTRY, JOURNAL
+// =================================================================================
 
 export const PantryPage = () => {
-    const { profile, updatePantry } = useUser();
-    const [newItem, setNewItem] = useState('');
-    const [results, setResults] = useState<SnackDetails[]>([]);
-    const [unmatched, setUnmatched] = useState<string[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-    const openSnack = useOpenSnack();
+  const { profile, updatePantry, recordHistory } = useUser();
+  const open = useOpenSnack();
+  const [item, setItem] = useState('');
+  const [results, setResults] = useState<SnackDetails[] | null>(null);
+  const [unmatched, setUnmatched] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const items = profile?.pantryItems ?? [];
 
-    const pantryItems = profile?.pantryItems || [];
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = item.trim();
+    if (v && !items.some(x => x.toLowerCase() === v.toLowerCase())) updatePantry([...items, v]);
+    setItem('');
+  };
+  const go = async () => {
+    setBusy(true); setError('');
+    try {
+      const r = await generatePantrySnacks(items, profile!);
+      setResults(r.snacks); setUnmatched(r.unmatched);
+      if (r.snacks.length) recordHistory({ source: 'Pantry', label: `From ${items.join(', ')}`, items: r.snacks });
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
 
-    const handleAddItem = () => {
-        const item = newItem.trim();
-        if (item && !pantryItems.includes(item)) {
-            updatePantry([...pantryItems, item]);
-            setNewItem('');
-        }
-    };
-
-    const handleRemoveItem = (itemToRemove: string) => {
-        updatePantry(pantryItems.filter(item => item !== itemToRemove));
-    };
-    
-    const handleGenerate = async () => {
-        if (!profile) return;
-        setLoading(true);
-        setError('');
-        setResults([]);
-        setUnmatched([]);
-        try {
-            const r = await generatePantrySnacks(pantryItems, profile);
-            setResults(r.snacks);
-            setUnmatched(r.unmatched);
-            if (!r.snacks.length) setError("We couldn't make ideas from these items. Try everyday foods like almonds, banana or yogurt, and check your allergy settings.");
-        } catch(e: any) {
-            setError(e.message);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="My Pantry" subtitle="Manage your ingredients and get ideas" icon={<PackageIcon className="h-6 w-6"/>} />
-            <Card className="p-6">
-                 <h3 className="text-xl font-bold mb-3">Add to Pantry</h3>
-                 <div className="flex gap-2">
-                    <input 
-                        type="text" 
-                        value={newItem}
-                        onChange={e => setNewItem(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && handleAddItem()}
-                        placeholder="e.g., Almonds, Yogurt, Banana"
-                        className="w-full p-2 border rounded-md bg-muted"
-                    />
-                    <Button onClick={handleAddItem}><PlusIcon className="h-5 w-5"/></Button>
-                 </div>
-            </Card>
-
-            <div className="mt-6">
-                <h3 className="text-xl font-bold mb-3">Your Items</h3>
-                <Card className="p-6">
-                    {pantryItems.length > 0 ? (
-                        <div className="flex flex-wrap gap-2">
-                            {pantryItems.map(item => (
-                                <div key={item} className="flex items-center gap-2 bg-secondary rounded-full px-3 py-1">
-                                    <span>{item}</span>
-                                    <button onClick={() => handleRemoveItem(item)} className="text-muted-foreground hover:text-destructive">
-                                        <Trash2Icon className="h-4 w-4"/>
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    ) : <p className="text-muted-foreground">Your pantry is empty. Add some items to get started!</p>}
-                </Card>
-            </div>
-            
-            <div className="mt-6">
-                <Button onClick={handleGenerate} disabled={loading || pantryItems.length === 0} className="w-full !py-3">
-                    {loading ? <Spinner className="h-5 w-5"/> : 'Find Snacks I Can Make'}
-                </Button>
-            </div>
-            
-            {error && <ErrorDisplay message={error}/>}
-
-            {results.length > 0 && (
-                <div className="mt-8 animate-slide-in-up">
-                    <h2 className="text-2xl font-bold mb-4">Ideas from your pantry...</h2>
-                    <div className="space-y-4">
-                        {results.map((snack, i) => (
-                             <SnackCard key={i} snack={snack} onClick={() => openSnack(snack)} />
-                        ))}
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-3">Recipes are from USDA MyPlate Kitchen and assume you have salt, oil, water and spices. Pairs are equal parts of each item.{unmatched.length ? ` We didn't recognise: ${unmatched.join(', ')}.` : ''}</p>
-                </div>
-            )}
+  return (
+    <div>
+      <PageHeader title="My pantry" subtitle="List what you have. We find USDA MyPlate recipes it covers, then simple pairings." />
+      <Card className="p-5">
+        <form onSubmit={add} className="flex gap-2">
+          <label htmlFor="pantry-item" className="sr-only">Add a pantry item</label>
+          <input id="pantry-item" value={item} onChange={e => setItem(e.target.value)} placeholder="For example: banana, oats, yogurt" maxLength={60} className={inputClass} />
+          <Button type="submit" aria-label="Add item"><PlusIcon className="h-5 w-5" /></Button>
+        </form>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {items.length ? items.map(x => (
+            <span key={x} className="inline-flex items-center gap-1 rounded-full bg-sand py-1 pl-3 pr-1 text-sm">{x}
+              <button type="button" aria-label={`Remove ${x}`} onClick={() => updatePantry(items.filter(i => i !== x))} className="grid h-7 w-7 place-items-center rounded-full hover:bg-line"><XIcon className="h-4 w-4" /></button></span>
+          )) : <p className="text-sm text-muted-foreground">Your pantry is empty. Add a few everyday foods.</p>}
         </div>
-    );
-};
-
-
-export const ChallengesPage = () => {
-    const { challenges, fetchChallenges, profile } = useUser();
-    
-    // fetchChallenges also starts a new week's set, so call it on every visit, not only when the list is empty.
-    useEffect(() => { if (profile) fetchChallenges(); }, [profile, fetchChallenges]);
-
-    const completedChallenges = challenges.filter(c => c.isCompleted);
-    const activeChallenges = challenges.filter(c => !c.isCompleted);
-
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="Weekly Challenges" subtitle="Complete challenges to earn SnackCoins" icon={<TrophyIcon className="h-6 w-6"/>} />
-            
-            {challenges.length === 0 && (
-                <Card className="p-8 text-center border-dashed">
-                    <Spinner />
-                    <p className="text-muted-foreground mt-2">Generating your weekly challenges...</p>
-                </Card>
-            )}
-
-            {activeChallenges.length > 0 && (
-                 <div className="mb-8">
-                    <h2 className="text-2xl font-bold mb-4">Active Challenges</h2>
-                    <div className="space-y-4">
-                        {activeChallenges.map(c => (
-                            <Card key={c.id} className="p-4">
-                                <div className="flex items-center gap-4">
-                                    <TrophyIcon className="h-8 w-8 text-amber-500" />
-                                    <div className="flex-1">
-                                        <p className="font-semibold">{c.description}</p>
-                                        <div className="flex items-center gap-2 mt-1">
-                                            <div className="w-full bg-muted rounded-full h-2.5">
-                                                <div className="bg-primary dark:bg-primary-dark h-2.5 rounded-full" style={{ width: `${(c.progress / c.goal) * 100}%` }}></div>
-                                            </div>
-                                            <span className="text-xs font-mono text-muted-foreground">{c.progress}/{c.goal}</span>
-                                        </div>
-                                    </div>
-                                    <div className="text-center">
-                                        <p className="font-bold text-primary dark:text-primary-dark">{c.reward}</p>
-                                        <p className="text-xs text-muted-foreground">Coins</p>
-                                    </div>
-                                </div>
-                            </Card>
-                        ))}
-                    </div>
-                </div>
-            )}
-            
-             {completedChallenges.length > 0 && (
-                 <div>
-                    <h2 className="text-2xl font-bold mb-4">Completed</h2>
-                    <div className="space-y-4">
-                        {completedChallenges.map(c => (
-                            <Card key={c.id} className="p-4 opacity-70">
-                                <div className="flex items-center gap-4">
-                                    <CheckCircle2Icon className="h-8 w-8 text-green-500" />
-                                    <div className="flex-1">
-                                        <p className="font-semibold line-through">{c.description}</p>
-                                        <p className="text-sm text-muted-foreground">Completed! +{c.reward} coins</p>
-                                    </div>
-                                </div>
-                            </Card>
-                        ))}
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+        <Button className="mt-5 w-full" size="lg" disabled={!items.length} loading={busy} onClick={go}>Find snacks I can make</Button>
+      </Card>
+      {error && <div className="mt-4"><ErrorState message={error} onRetry={go} /></div>}
+      {results && (
+        <section className="mt-8">
+          <h2 className="text-xl font-semibold">Ideas from your pantry</h2>
+          {results.length ? <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">{results.map(s => <SnackTile key={snackKey(s)} snack={s} onOpen={() => open(s)} note={s.kind === 'pairing' ? 'Equal parts, per 100 g' : undefined} />)}</div>
+            : <EmptyState title="No ideas from these items" body="Try everyday foods like almonds, banana or yogurt, and check what you avoid in Settings." />}
+          <p className="mt-3 text-xs text-muted-foreground">Recipes assume salt, oil, water and spices.{unmatched.length ? ` We didn't recognise: ${unmatched.join(', ')}.` : ''}</p>
+        </section>
+      )}
+    </div>
+  );
 };
 
 export const JournalPage = () => {
-    const { profile, addJournalEntry, journalEntries } = useUser();
-    const [entry, setEntry] = useState('');
-    const [isListening, setIsListening] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-    const [analysisResult, setAnalysisResult] = useState<Omit<JournalEntry, 'id' | 'timestamp' | 'text'> | null>(null);
-    const openSnack = useOpenSnack();
-    const recognitionRef = useRef<any>(null);
+  const { profile, addJournalEntry, journalEntries, recordHistory } = useUser();
+  const open = useOpenSnack();
+  const [text, setText] = useState('');
+  const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ mood: Mood; snack: GeneratedSnack } | null>(null);
+  const rec = useRef<{ start: () => void; stop: () => void; onresult: unknown; onerror: unknown; onend: unknown } | null>(null);
 
-    const handleMicClick = () => {
-        if (!SpeechRecognitionCtor) return;
-        if (!recognitionRef.current) {
-            const r = new SpeechRecognitionCtor();
-            r.continuous = false;
-            r.lang = 'en-US';
-            r.interimResults = false;
-            r.maxAlternatives = 1;
-            recognitionRef.current = r;
-        }
-        const recognition = recognitionRef.current;
-        if (isListening) {
-            recognition.stop();
-            setIsListening(false);
-        } else {
-            recognition.start();
-            setIsListening(true);
-            recognition.onresult = (event: any) => {
-                const transcript = event.results[0][0].transcript;
-                setEntry(transcript);
-                setIsListening(false);
-            };
-            recognition.onerror = (event: any) => {
-                setError("We couldn't hear that. Please try again or type your entry.");
-                setIsListening(false);
-            };
-        }
-    };
-    
-    const handleSubmit = async () => {
-        if (!profile || !entry) return;
-        setLoading(true);
-        setError('');
-        setAnalysisResult(null);
-        try {
-            const result = await analyzeJournalEntry(entry, profile);
-            setAnalysisResult(result);
-            addJournalEntry({
-                ...result,
-                id: new Date().toISOString(),
-                timestamp: new Date().toISOString(),
-                text: entry
-            });
-            setEntry('');
-        } catch(e: any) {
-            setError(e.message);
-        } finally {
-            setLoading(false);
-        }
-    };
+  const mic = () => {
+    if (!SpeechRecognitionCtor) return;
+    if (!rec.current) {
+      const r = new (SpeechRecognitionCtor as new () => typeof rec.current & { lang: string; interimResults: boolean })();
+      r!.lang = 'en-US'; r!.interimResults = false;
+      rec.current = r;
+    }
+    const r = rec.current!;
+    if (listening) { r.stop(); setListening(false); return; }
+    r.onresult = (e: { results: { 0: { 0: { transcript: string } } } }) => { setText(e.results[0][0].transcript); setListening(false); };
+    r.onerror = () => { setError("We couldn't hear that. Try again or type instead."); setListening(false); };
+    r.onend = () => setListening(false);
+    r.start(); setListening(true);
+  };
 
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="Daily Journal" subtitle="Log your mood and get a snack suggestion" icon={<MicIcon className="h-6 w-6"/>} />
-            <Card className="p-6">
-                <h3 className="text-xl font-bold mb-3">How are you feeling today?</h3>
-                <div className="relative">
-                    <textarea 
-                        value={entry}
-                        onChange={e => setEntry(e.target.value)}
-                        rows={4}
-                        placeholder="I'm feeling a bit stressed today because..."
-                        className="w-full p-2 pr-12 border rounded-md bg-muted resize-none"
-                    />
-                    {SpeechRecognitionCtor && (
-                         <Button onClick={handleMicClick} variant="ghost" className={`absolute top-2 right-2 !p-2 rounded-full ${isListening ? 'animate-pulse bg-destructive/20' : ''}`}>
-                            <MicIcon className={`h-5 w-5 ${isListening ? 'text-destructive' : ''}`}/>
-                        </Button>
-                    )}
-                </div>
-                 <Button onClick={handleSubmit} disabled={loading || !entry} className="w-full mt-4">
-                    {loading ? <Spinner className="h-5 w-5"/> : 'Analyze My Entry'}
-                </Button>
-            </Card>
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (text.trim().length < 3) { setError('Write a few words about how you feel.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await analyzeJournalEntry(text, profile!);
+      setResult({ mood: r.detectedMood, snack: r.suggestion });
+      const now = new Date().toISOString();
+      addJournalEntry({ id: now, timestamp: now, text, detectedMood: r.detectedMood, suggestion: r.suggestion, moodProbabilities: r.moodProbabilities });
+      recordHistory({ source: 'Journal', label: `Feeling ${r.detectedMood.toLowerCase()}`, items: [r.suggestion], rules: r.rules, mood: r.detectedMood });
+      setText('');
+    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+  };
 
-            {error && <ErrorDisplay message={error}/>}
-
-            {analysisResult && (
-                <div className="mt-6 animate-slide-in-up">
-                    <h2 className="text-2xl font-bold mb-4">Today's Reflection</h2>
-                    <Card className="p-6">
-                        <p className="text-muted-foreground mb-4">It sounds like you're feeling <span className="font-bold text-primary">{analysisResult.detectedMood.toLowerCase()}</span>. Here's a snack that might suit you:</p>
-                        <SnackCard snack={analysisResult.suggestion} onClick={() => openSnack(analysisResult.suggestion)}/>
-                    </Card>
-                </div>
-            )}
-            
-            {journalEntries.length > 0 && (
-                <div className="mt-8">
-                    <h2 className="text-2xl font-bold mb-4">Past Entries</h2>
-                    <div className="space-y-4">
-                        {journalEntries.slice(0, 5).map(je => (
-                            <Card key={je.id} className="p-4">
-                                <p className="text-sm text-muted-foreground font-semibold">{new Date(je.timestamp).toLocaleDateString()}</p>
-                                <p className="truncate italic">"{je.text}"</p>
-                                <p className="text-sm mt-2">Mood: <span className="font-semibold text-primary">{je.detectedMood}</span></p>
-                            </Card>
-                        ))}
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+  return (
+    <div>
+      <PageHeader title="Mood journal" subtitle="Write how you feel. We read the mood and suggest one healthy snack for it." />
+      <Card className="p-5">
+        <form onSubmit={submit}>
+          <label htmlFor="journal" className="mb-2 block text-sm font-semibold">How are you feeling today?</label>
+          <div className="relative">
+            <textarea id="journal" value={text} onChange={e => setText(e.target.value)} rows={4} maxLength={2000} placeholder="Long day at work, a bit tired and stressed…" className={`${inputClass} resize-none pr-14`} />
+            {SpeechRecognitionCtor ? (
+              <IconButton label={listening ? 'Stop listening' : 'Speak instead of typing'} onClick={mic} aria-pressed={listening} className={`absolute right-2 top-2 ${listening ? 'bg-danger-soft text-danger' : ''}`}><MicIcon /></IconButton>
+            ) : null}
+          </div>
+          <Button type="submit" className="mt-4 w-full" loading={busy}>Suggest a snack</Button>
+        </form>
+      </Card>
+      {error && <div className="mt-4"><ErrorState message={error} /></div>}
+      {result && (
+        <section className="mt-6 animate-rise">
+          <h2 className="text-xl font-semibold">You sound {result.mood.toLowerCase()}</h2>
+          <p className="mb-3 text-muted-foreground">{result.snack.reason}</p>
+          <div className="max-w-xs"><SnackTile snack={result.snack} onOpen={() => open(result.snack, { mood: result.mood })} /></div>
+        </section>
+      )}
+      {journalEntries.length > 0 && (
+        <Section title="Past entries">
+          <Card className="divide-y divide-line/60 p-2">
+            {journalEntries.slice(0, 8).map(j => (
+              <SnackRow key={j.id} snack={j.suggestion} onOpen={() => open(j.suggestion, { mood: j.detectedMood })} meta={`${new Date(j.timestamp).toLocaleDateString()} · ${j.detectedMood} · "${j.text}"`} />
+            ))}
+          </Card>
+        </Section>
+      )}
+    </div>
+  );
 };
 
-
-const AppearanceSettings = () => {
-    const { theme, toggleTheme } = useTheme();
-
-    return (
-        <Card className="p-6">
-            <div className="flex items-center justify-between">
-                <p className="text-muted-foreground">Switch between light and dark mode.</p>
-                <div className="flex items-center gap-2 bg-secondary rounded-full p-1">
-                    <Button onClick={theme === 'dark' ? toggleTheme : undefined} variant={theme === 'light' ? 'primary' : 'ghost'} className="!px-3 !py-1 !rounded-full !shadow-none">Light</Button>
-                    <Button onClick={theme === 'light' ? toggleTheme : undefined} variant={theme === 'dark' ? 'primary' : 'ghost'} className="!px-3 !py-1 !rounded-full !shadow-none flex items-center gap-2">
-                        Dark <MoonIcon className="h-4 w-4"/>
-                    </Button>
-                </div>
-            </div>
-        </Card>
-    );
-};
-
-export const SettingsPage = () => {
-    const { profile, setProfile } = useUser();
-    
-    if (!profile) return <div className="p-4 flex justify-center"><Spinner /></div>;
-    
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="Settings" subtitle="Manage your profile and preferences" icon={<SettingsIcon className="h-6 w-6"/>} />
-            <div className="space-y-8">
-                <div>
-                     <h2 className="text-2xl font-bold mb-4">Your Profile</h2>
-                     <Card className="p-6">
-                        <ProfileForm initialData={profile} onSubmit={setProfile} submitText="Update Profile" successMessage="Profile updated successfully!" />
-                     </Card>
-                </div>
-                <div>
-                     <h2 className="text-2xl font-bold mb-4">Appearance</h2>
-                     <AppearanceSettings />
-                </div>
-            </div>
-        </div>
-    );
-};
+// =================================================================================
+// COMPARE
+// =================================================================================
 
 const LABEL_FIELDS: [keyof NutrientInput, string, boolean][] = [
-    ['energy_kcal', 'Energy (kcal)', true], ['fat', 'Fat (g)', true], ['saturated_fat', 'Saturated fat (g)', true],
-    ['carbohydrates', 'Carbohydrates (g)', true], ['sugars', 'Sugars (g)', true], ['proteins', 'Protein (g)', true],
-    ['salt', 'Salt (g)', true], ['fiber', 'Fibre (g, optional)', false], ['fruits_veg_legumes', 'Fruit & veg (%, optional)', false],
+  ['energy_kcal', 'Energy (kcal)', true], ['fat', 'Fat (g)', true], ['saturated_fat', 'Saturated fat (g)', true],
+  ['carbohydrates', 'Carbohydrates (g)', true], ['sugars', 'Sugars (g)', true], ['proteins', 'Protein (g)', true],
+  ['salt', 'Salt (g)', true], ['fiber', 'Fibre (g, optional)', false], ['fruits_veg_legumes', 'Fruit & veg (%, optional)', false],
 ];
-
-const COMPARE_ROWS: [string, (s: GeneratedSnack) => React.ReactNode][] = [
-    ['Health grade', s => s.prediction ? <GradeBadge grade={s.prediction.grade} className="h-8 w-8 text-base" /> : '–'],
-    ['Health score', s => s.prediction ? `${s.prediction.score}/100` : '–'],
-    ['Energy', s => `${Math.round(s.nutrition?.calories ?? 0)} kcal`],
-    ['Sugars', s => `${fmt(s.nutrition?.sugar)} g`],
-    ['Saturated fat', s => `${fmt(s.nutrition?.saturatedFat)} g`],
-    ['Salt', s => `${fmt(s.nutrition?.salt)} g`],
-    ['Fibre', s => `${fmt(s.nutrition?.fiber)} g`],
-    ['Protein', s => `${fmt(s.nutrition?.protein)} g`],
+const ROWS: [string, (s: GeneratedSnack) => React.ReactNode][] = [
+  ['Health grade', s => <GradeBadge grade={s.grade} />],
+  ['Health score', s => (s.prediction ? `${s.prediction.score}/100` : '–')],
+  ['Energy', s => `${Math.round(s.nutrition?.calories ?? 0)} kcal`],
+  ['Sugars', s => `${fmt(s.nutrition?.sugar)} g`],
+  ['Saturated fat', s => `${fmt(s.nutrition?.saturatedFat)} g`],
+  ['Salt', s => `${fmt(s.nutrition?.salt)} g`],
+  ['Fibre', s => `${fmt(s.nutrition?.fiber)} g`],
+  ['Protein', s => `${fmt(s.nutrition?.protein)} g`],
 ];
 
 export const ComparePage = () => {
-    const openSnack = useOpenSnack();
-    const [name, setName] = useState('My snack');
-    const [label, setLabel] = useState<Record<string, string>>({});
-    const [labelResult, setLabelResult] = useState<{ snack: GeneratedSnack; nutrients: NutrientInput } | null>(null);
-    const [query, setQuery] = useState('');
-    const [hits, setHits] = useState<GeneratedSnack[] | null>(null);
-    const [picked, setPicked] = useState<{ snack: GeneratedSnack; input: CompareInput }[]>([]);
-    const [comparison, setComparison] = useState<{ items: GeneratedSnack[]; bestIndex: number } | null>(null);
-    const [loading, setLoading] = useState('');
-    const [error, setError] = useState('');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const open = useOpenSnack();
+  const [name, setName] = useState('My snack');
+  const [label, setLabel] = useState<Record<string, string>>({});
+  const [labelResult, setLabelResult] = useState<{ snack: GeneratedSnack; nutrients: NutrientInput } | null>(null);
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<GeneratedSnack[] | null>(null);
+  const [picked, setPicked] = useState<{ snack: GeneratedSnack; input: CompareInput }[]>([]);
+  const [comparison, setComparison] = useState<{ items: GeneratedSnack[]; bestIndex: number } | null>(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
 
-    const run = async (what: string, fn: () => Promise<void>) => {
-        setLoading(what);
-        setError('');
-        try { await fn(); } catch (e: any) { setError(e.message); } finally { setLoading(''); }
-    };
+  const add = useCallback((snack: GeneratedSnack, input: CompareInput | null) => {
+    if (!input) return;
+    setComparison(null);
+    setPicked(p => (p.length >= 4 || p.some(x => snackKey(x.snack) === snackKey(snack)) ? p : [...p, { snack, input }]));
+  }, []);
+  // "Compare" on a snack page sends the snack here.
+  useEffect(() => {
+    const s = (location.state as { add?: GeneratedSnack } | null)?.add;
+    if (s) { add(s, compareInput(s)); navigate('.', { replace: true, state: null }); }
+  }, [location.state, add, navigate]);
 
-    const handlePredict = (e: React.FormEvent) => {
-        e.preventDefault();
-        const nutrients: Record<string, number | null> = {};
-        for (const [key, title, required] of LABEL_FIELDS) {
-            const raw = (label[key] ?? '').trim();
-            if (!raw && !required) { nutrients[key] = null; continue; }
-            const v = Number(raw);
-            if (!raw || !Number.isFinite(v) || v < 0) { setError(`${title}: enter a number of 0 or more.`); return; }
-            nutrients[key] = v;
-        }
-        const problem = labelProblem(nutrients as NutrientInput);
-        if (problem) { setError(problem); return; }
-        run('predict', async () => {
-            const snack = await predictLabel(name || 'My snack', nutrients as NutrientInput);
-            setLabelResult({ snack, nutrients: nutrients as NutrientInput });
-        });
-    };
+  const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); setError(''); try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(''); } };
 
-    const addToCompare = (snack: GeneratedSnack, input: CompareInput) => {
-        setComparison(null);
-        setPicked(p => p.length >= 4 || p.some(x => x.snack.name === snack.name) ? p : [...p, { snack, input }]);
-    };
+  const check = (e: React.FormEvent) => {
+    e.preventDefault();
+    const n: Record<string, number | null> = {};
+    for (const [k, title, required] of LABEL_FIELDS) {
+      const raw = (label[k] ?? '').trim();
+      if (!raw && !required) { n[k] = null; continue; }
+      const v = Number(raw);
+      if (!raw || !Number.isFinite(v) || v < 0) { setError(`${title}: enter a number of 0 or more.`); return; }
+      n[k] = v;
+    }
+    const problem = labelProblem(n as NutrientInput);
+    if (problem) { setError(problem); return; }
+    run('predict', async () => setLabelResult({ snack: await predictLabel(name || 'My snack', n as NutrientInput), nutrients: n as NutrientInput }));
+  };
 
-    const inputClasses = "w-full p-2 border rounded-md bg-muted";
+  return (
+    <div>
+      <PageHeader title="Check and compare" subtitle="Grade a nutrition label you type in, or put up to 4 snacks side by side." />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-5">
+          <h2 className="text-lg font-semibold">Compare snacks</h2>
+          <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); if (query.trim().length >= 2) run('search', async () => setHits(await searchSnacks(query.trim()))); }}>
+            <label htmlFor="cmp-q" className="sr-only">Search snacks to compare</label>
+            <input id="cmp-q" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search, for example: oat bar" className={inputClass} />
+            <Button type="submit" variant="secondary" loading={busy === 'search'}>Search</Button>
+          </form>
+          {hits && (
+            <ul className="mt-3 max-h-72 space-y-1 overflow-y-auto">
+              {hits.length === 0 && <li className="text-sm text-muted-foreground">No snacks found. Try another name.</li>}
+              {hits.map(h => (
+                <li key={h.code} className="flex items-center gap-3 rounded-tile p-2 hover:bg-sand/60">
+                  <GradeBadge grade={h.grade} className="h-7 w-7 text-sm" />
+                  <span className="min-w-0 flex-1 text-sm"><span className="line-clamp-1 font-medium">{h.name}</span>{h.brand && <span className="line-clamp-1 text-muted-foreground">{h.brand}</span>}</span>
+                  <IconButton label={`Add ${h.name} to the comparison`} onClick={() => add(h, compareInput(h))} disabled={picked.length >= 4}><PlusIcon /></IconButton>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-4">
+            <p className="text-sm font-semibold">In the comparison ({picked.length}/4)</p>
+            {picked.length ? (
+              <div className="mt-2 flex flex-wrap gap-2">{picked.map(x => (
+                <span key={snackKey(x.snack)} className="inline-flex max-w-full items-center gap-1 rounded-full bg-sand py-1 pl-3 pr-1 text-sm"><span className="truncate">{x.snack.name}</span>
+                  <button type="button" aria-label={`Remove ${x.snack.name}`} onClick={() => { setComparison(null); setPicked(picked.filter(p => p !== x)); }} className="grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-line"><XIcon className="h-4 w-4" /></button></span>
+              ))}</div>
+            ) : <p className="mt-1 text-sm text-muted-foreground">Search above, or tap Compare on any snack page.</p>}
+            <Button className="mt-4 w-full" disabled={picked.length < 2} loading={busy === 'compare'} onClick={() => run('compare', async () => setComparison(await compareSnacks(picked.map(p => p.input))))}>
+              {picked.length < 2 ? 'Add at least 2 snacks' : `Compare ${picked.length} snacks`}
+            </Button>
+          </div>
+        </Card>
 
-    return (
-        <div>
-            <BackButton />
-            <PageTitle title="Check & Compare" subtitle="Grade your own nutrition label, or compare up to 4 snacks" icon={<ScaleIcon className="h-6 w-6"/>} />
+        <Card className="p-5">
+          <h2 className="text-lg font-semibold">Check a nutrition label</h2>
+          <p className="text-sm text-muted-foreground">Copy the per-100 g column from the pack.</p>
+          <form onSubmit={check} className="mt-4 space-y-4">
+            <Field label="Snack name" htmlFor="label-name"><input id="label-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} className={inputClass} /></Field>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {LABEL_FIELDS.map(([k, title]) => (
+                <Field key={k} label={title} htmlFor={`label-${k}`}><input id={`label-${k}`} type="number" inputMode="decimal" step="any" min="0" value={label[k] ?? ''} onChange={e => setLabel({ ...label, [k]: e.target.value })} className={`${inputClass} tabular`} /></Field>
+              ))}
+            </div>
+            <Button type="submit" className="w-full" loading={busy === 'predict'}>Check grade</Button>
+          </form>
+          {labelResult && (
+            <div className="mt-5 animate-rise rounded-tile bg-sand p-4">
+              <div className="flex items-center gap-4"><GradeScale grade={labelResult.snack.grade} /><p className="text-sm">{labelResult.snack.reason}</p></div>
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" variant="secondary" className="!bg-surface" onClick={() => open(labelResult.snack)}>Details</Button>
+                <Button size="sm" onClick={() => add(labelResult.snack, { name: labelResult.snack.name, nutrients: labelResult.nutrients })}>Add to comparison</Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
 
-            <Card className="p-6">
-                <h3 className="text-xl font-bold mb-1">Check a Nutrition Label</h3>
-                <p className="text-sm text-muted-foreground mb-4">Copy the per-100 g column from the pack.</p>
-                <form onSubmit={handlePredict} className="space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium mb-1">Snack name</label>
-                        <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={120} className={inputClasses} />
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                        {LABEL_FIELDS.map(([key, title]) => (
-                            <div key={key}>
-                                <label className="block text-sm font-medium mb-1">{title}</label>
-                                <input type="number" step="any" min="0" value={label[key] ?? ''} onChange={e => setLabel({ ...label, [key]: e.target.value })} className={inputClasses} />
-                            </div>
-                        ))}
-                    </div>
-                    <Button type="submit" disabled={loading === 'predict'} className="w-full !py-3">
-                        {loading === 'predict' ? <Spinner className="h-5 w-5"/> : 'Check Grade'}
-                    </Button>
-                </form>
+      {error && <div className="mt-4"><ErrorState message={error} /></div>}
+      {comparison && (
+        <Card className="mt-6 animate-rise overflow-x-auto p-5">
+          <table className="tabular w-full min-w-[32rem] text-sm">
+            <caption className="mb-3 text-left font-display text-lg font-semibold">Side by side, per 100 g</caption>
+            <thead><tr><th scope="col" className="sr-only">Nutrient</th>{comparison.items.map((s, i) => (
+              <th key={i} scope="col" className={`p-2 text-left align-bottom ${i === comparison.bestIndex ? 'rounded-t-tile bg-primary-soft' : ''}`}>
+                {i === comparison.bestIndex && <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground"><CheckCircle2Icon className="h-3.5 w-3.5" />Healthiest pick</span>}
+                <span className="line-clamp-2 block font-semibold">{s.name}</span>
+              </th>))}</tr></thead>
+            <tbody>{ROWS.map(([title, cell]) => (
+              <tr key={title} className="border-t border-line/60"><th scope="row" className="whitespace-nowrap p-2 text-left font-normal text-muted-foreground">{title}</th>
+                {comparison.items.map((s, i) => <td key={i} className={`p-2 ${i === comparison.bestIndex ? 'bg-primary-soft' : ''}`}>{cell(s)}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+// =================================================================================
+// CHALLENGES, SETTINGS, MORE, 404
+// =================================================================================
+
+export const ChallengesPage = () => {
+  const { challenges, fetchChallenges, profile, snackCoins } = useUser();
+  useEffect(() => { if (profile) fetchChallenges(); }, [profile, fetchChallenges]);
+  const active = challenges.filter(c => !c.isCompleted), done = challenges.filter(c => c.isCompleted);
+  return (
+    <div>
+      <PageHeader title="Weekly challenges" subtitle={`New ones every Monday. You have ${snackCoins} SnackCoins.`} />
+      {challenges.length === 0 ? <Loading /> : (
+        <div className="space-y-3">
+          {active.map(c => (
+            <Card key={c.id} className="flex items-center gap-4 p-4">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent-soft"><TrophyIcon className="h-5 w-5 text-foreground" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{c.description}</p>
+                <div className="mt-2 flex items-center gap-2"><div className="h-2 flex-1 overflow-hidden rounded-full bg-sand"><div className="h-full rounded-full bg-accent" style={{ width: `${(c.progress / c.goal) * 100}%` }} /></div><span className="tabular text-xs text-muted-foreground">{c.progress}/{c.goal}</span></div>
+              </div>
+              <p className="tabular text-center text-sm"><span className="block font-display text-lg font-bold">+{c.reward}</span><span className="text-xs text-muted-foreground">coins</span></p>
             </Card>
-
-            {labelResult && (
-                <div className="mt-6 space-y-4 animate-slide-in-up">
-                    <SnackCard snack={labelResult.snack} onClick={() => openSnack(labelResult.snack)} />
-                    {labelResult.snack.prediction && <PredictionCard prediction={labelResult.snack.prediction} />}
-                    <Button variant="secondary" className="w-full" onClick={() => addToCompare(labelResult.snack, { name: labelResult.snack.name, nutrients: labelResult.nutrients })}>Add to Comparison</Button>
-                </div>
-            )}
-
-            <Card className="p-6 mt-6">
-                <h3 className="text-xl font-bold mb-3">Compare Snacks</h3>
-                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (query.trim().length >= 2) run('search', async () => setHits(await searchSnacks(query.trim()))); }}>
-                    <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search snacks, e.g. oreo, almonds, crisps" className={inputClasses} />
-                    <Button type="submit" variant="secondary" disabled={loading === 'search'}>{loading === 'search' ? <Spinner className="h-5 w-5"/> : 'Search'}</Button>
-                </form>
-                {hits && (
-                    <div className="mt-4 space-y-2">
-                        {hits.length === 0 && <p className="text-muted-foreground">No snacks found. Try another name.</p>}
-                        {hits.map(h => (
-                            <div key={h.code} className="flex items-center gap-3">
-                                {h.prediction ? <GradeBadge grade={h.prediction.grade} className="h-6 w-6 text-xs flex-shrink-0" /> : null}
-                                <span className="flex-1 text-sm">{h.name}</span>
-                                <Button variant="ghost" className="!p-2" onClick={() => addToCompare(h, { code: h.code! })} disabled={picked.length >= 4}><PlusIcon className="h-4 w-4"/></Button>
-                            </div>
-                        ))}
-                    </div>
-                )}
-                {picked.length > 0 && (
-                    <div className="mt-6">
-                        <div className="flex flex-wrap gap-2">
-                            {picked.map(p => (
-                                <div key={p.snack.name} className="flex items-center gap-2 bg-secondary rounded-full px-3 py-1 text-sm">
-                                    <span>{p.snack.name}</span>
-                                    <button onClick={() => { setComparison(null); setPicked(picked.filter(x => x !== p)); }} className="text-muted-foreground hover:text-destructive">
-                                        <Trash2Icon className="h-4 w-4"/>
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                        <Button className="w-full mt-4" disabled={picked.length < 2 || loading === 'compare'} onClick={() => run('compare', async () => setComparison(await compareSnacks(picked.map(p => p.input))))}>
-                            {loading === 'compare' ? <Spinner className="h-5 w-5"/> : picked.length < 2 ? 'Add at least 2 snacks' : `Compare ${picked.length} Snacks`}
-                        </Button>
-                    </div>
-                )}
+          ))}
+          {done.map(c => (
+            <Card key={c.id} tone="sand" className="flex items-center gap-4 p-4">
+              <CheckCircle2Icon className="h-6 w-6 text-ok" /><p className="flex-1"><span className="font-semibold">{c.description}</span><span className="block text-sm text-muted-foreground">Done. +{c.reward} coins</span></p>
             </Card>
-
-            {error && <ErrorDisplay message={error}/>}
-
-            {comparison && (
-                <Card className="p-6 mt-6 overflow-x-auto animate-slide-in-up">
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr>
-                                <th></th>
-                                {comparison.items.map((s, i) => (
-                                    <th key={i} className={`p-2 text-left align-bottom ${i === comparison.bestIndex ? 'text-primary dark:text-primary-dark' : ''}`}>
-                                        {i === comparison.bestIndex && <span className="block text-xs font-semibold uppercase">Healthiest pick</span>}
-                                        {s.name}
-                                    </th>
-                                ))}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {COMPARE_ROWS.map(([title, cell]) => (
-                                <tr key={title} className="border-t border-black/5 dark:border-white/10">
-                                    <td className="p-2 text-muted-foreground whitespace-nowrap">{title}</td>
-                                    {comparison.items.map((s, i) => <td key={i} className={`p-2 ${i === comparison.bestIndex ? 'bg-primary/5' : ''}`}>{cell(s)}</td>)}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    <p className="text-xs text-muted-foreground mt-3">Nutrition per 100 g.</p>
-                </Card>
-            )}
+          ))}
         </div>
-    );
+      )}
+    </div>
+  );
+};
+
+const ACTIVITY: ActivityLevel[] = ['Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
+
+export const SettingsPage = () => {
+  const { profile, setProfile, session, logOut, deleteMyData, downloadMyData } = useUser();
+  const { choice, setChoice } = useTheme();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [draft, setDraft] = useState<UserProfile>(profile!);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(profile);
+  const num = (v: string) => (v.trim() === '' ? null : Math.max(0, Number(v)) || null);
+  const guest = session?.id === 'guest';
+
+  const save = (e: React.FormEvent) => { e.preventDefault(); setProfile(draft); toast('Settings saved. New ideas use them now.'); };
+
+  return (
+    <div>
+      <PageHeader title="Settings" subtitle="Change any answer. Ideas, Discover and warnings follow them straight away." />
+      <form onSubmit={save} className="space-y-6">
+        <Card className="p-5 md:p-6"><PreferenceFields value={draft} onChange={setDraft} /></Card>
+        <Card className="p-5 md:p-6" id="about-you">
+          <h2 className="font-display text-xl font-semibold">About you</h2>
+          <p className="mb-4 mt-1 text-sm text-muted-foreground">Optional. Used only for the daily calorie estimate on Home.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name" htmlFor="s-name"><input id="s-name" value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={inputClass} autoComplete="given-name" /></Field>
+            <Field label="Activity" htmlFor="s-activity"><select id="s-activity" value={draft.activityLevel} onChange={e => setDraft({ ...draft, activityLevel: e.target.value as ActivityLevel })} className={inputClass}>{ACTIVITY.map(a => <option key={a}>{a}</option>)}</select></Field>
+            <Field label="Age" htmlFor="s-age"><input id="s-age" type="number" inputMode="numeric" min="1" max="120" value={draft.age ?? ''} onChange={e => setDraft({ ...draft, age: num(e.target.value) })} className={inputClass} /></Field>
+            <Field label="Height (cm)" htmlFor="s-height"><input id="s-height" type="number" inputMode="numeric" min="50" max="250" value={draft.height ?? ''} onChange={e => setDraft({ ...draft, height: num(e.target.value) })} className={inputClass} /></Field>
+            <Field label="Weight (kg)" htmlFor="s-weight"><input id="s-weight" type="number" inputMode="decimal" min="20" max="300" value={draft.weight ?? ''} onChange={e => setDraft({ ...draft, weight: num(e.target.value) })} className={inputClass} /></Field>
+          </div>
+        </Card>
+        <div className="sticky bottom-[5.5rem] z-20 flex gap-3 md:bottom-4">
+          <Button type="submit" size="lg" disabled={!dirty} className="shadow-float">{dirty ? 'Save changes' : 'All changes saved'}</Button>
+          {dirty && <Button variant="secondary" size="lg" onClick={() => setDraft(profile!)}>Undo</Button>}
+        </div>
+      </form>
+
+      <Card className="mt-8 p-5 md:p-6">
+        <h2 className="font-display text-xl font-semibold">Appearance</h2>
+        <div className="mt-3"><Segmented<ThemeChoice> label="Theme" value={choice} onChange={setChoice} options={[
+          { value: 'system', label: 'System', icon: <MonitorIcon className="h-4 w-4" /> }, { value: 'light', label: 'Light', icon: <SunIcon className="h-4 w-4" /> }, { value: 'dark', label: 'Dark', icon: <MoonIcon className="h-4 w-4" /> }]} /></div>
+      </Card>
+
+      <Card className="mt-6 p-5 md:p-6">
+        <h2 className="font-display text-xl font-semibold">Account and data</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{guest ? 'You are using Smart Snack without an account. Your data is kept in this browser.' : `Signed in as ${session?.name} (${session?.email}). Accounts are kept in this browser only.`}</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Button variant="secondary" onClick={downloadMyData}><DownloadIcon className="h-4 w-4" />Download my data</Button>
+          <Button variant="secondary" onClick={() => { logOut(); navigate('/'); }}><LogOutIcon className="h-4 w-4" />{guest ? 'Leave guest mode' : 'Log out'}</Button>
+          <Button variant="danger" onClick={() => (confirmDelete ? (deleteMyData(), navigate('/')) : setConfirmDelete(true))}><Trash2Icon className="h-4 w-4" />{confirmDelete ? 'Tap again to delete everything' : guest ? 'Clear guest data' : 'Delete my account'}</Button>
+        </div>
+        {confirmDelete && <p className="mt-2 text-sm text-danger">This removes your profile, log, saved snacks, history and journal from this browser. It can't be undone.</p>}
+      </Card>
+    </div>
+  );
+};
+
+export const MorePage = () => {
+  const links: [string, string, React.ReactNode, string][] = [
+    ['/ideas', 'Snack ideas', <SparklesIcon />, 'Ideas for a craving, activity or mood'],
+    ['/journal', 'Mood journal', <MicIcon />, 'Write how you feel, get one healthy pick'],
+    ['/pantry', 'My pantry', <PackageIcon />, 'Recipes from what you have'],
+    ['/compare', 'Check and compare', <ScaleIcon />, 'Grade a label, compare up to 4 snacks'],
+    ['/log', 'Snack log', <BookOpenIcon />, 'What you ate and how you felt'],
+    ['/history', 'Suggestion history', <ClockIcon />, 'Every set of ideas you were shown'],
+    ['/stats', 'Stats', <BarChartIcon />, 'Your snacking at a glance'],
+    ['/challenges', 'Weekly challenges', <FlameIcon />, 'Earn SnackCoins'],
+    ['/settings', 'Settings', <SettingsIcon />, 'Diet, allergies, goals, theme, account'],
+  ];
+  return (
+    <div>
+      <PageHeader title="More" />
+      <Card className="divide-y divide-line/60 p-2">
+        {links.map(([to, label, icon, hint]) => (
+          <Link key={to} to={to} className="flex items-center gap-4 rounded-tile p-3 hover:bg-sand/60">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-sand text-primary">{icon}</span>
+            <span className="flex-1"><span className="block font-semibold">{label}</span><span className="block text-sm text-muted-foreground">{hint}</span></span>
+            <ChevronRightIcon className="h-5 w-5 text-muted-foreground" />
+          </Link>
+        ))}
+      </Card>
+      <p className="mt-6 px-2 text-xs leading-relaxed text-muted-foreground">Product data © Open Food Facts contributors (ODbL), photos CC BY-SA. Recipes and photos: USDA MyPlate Kitchen, not an endorsement by USDA. Foods: USDA FoodData Central. Health grades and moods are estimates, not medical advice.</p>
+    </div>
+  );
 };
 
 export const PageNotFound = () => {
-    const { profile } = useUser();
-    const navigate = useNavigate();
-    return (
-        <div className="min-h-screen flex flex-col items-center justify-center text-center p-4">
-            <h1 className="text-9xl font-bold text-primary dark:text-primary-dark">404</h1>
-            <h2 className="text-3xl font-semibold mt-4">Page Not Found</h2>
-            <p className="text-muted-foreground mt-2 max-w-sm">
-                Oops! The page you're looking for doesn't exist. It might have been moved or deleted.
-            </p>
-            <Button onClick={() => navigate(profile ? '/dashboard' : '/')} className="mt-8">
-                Go to {profile ? 'Dashboard' : 'Home'}
-            </Button>
-        </div>
-    );
+  const { session } = useUser();
+  const navigate = useNavigate();
+  return (
+    <div className="flex min-h-[60dvh] flex-col items-center justify-center text-center">
+      <span className="mb-4 grid h-16 w-16 place-items-center rounded-full bg-sand text-primary"><LeafIcon className="h-8 w-8" /></span>
+      <h1 className="text-3xl font-bold">There's nothing on this page</h1>
+      <p className="mt-2 max-w-sm text-muted-foreground">The link may be old or mistyped.</p>
+      <Button className="mt-6" onClick={() => navigate(session ? '/home' : '/')}>Go to {session ? 'Home' : 'the start'}</Button>
+    </div>
+  );
 };
+
