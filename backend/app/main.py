@@ -1,6 +1,7 @@
 """Smart Snack Predictor API. Run: uvicorn app.main:app  (from backend/)"""
 import io
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -142,7 +143,7 @@ def discover(q: str = Query("", max_length=80), category: str = Query("", max_le
     k: Kitchen = state["kitchen"]
     if category == "homemade":
         df = k.discover(q=q, diets=diet, allergies=allergy, sort=sort, seed=seed)
-        items = [k.card(r, "recipe") for _, r in df.iloc[offset:offset + limit].iterrows()]
+        items = [k.summary(r, "recipe") for _, r in df.iloc[offset:offset + limit].iterrows()]
     else:
         df = state["cat"].discover(q=q, category=category, diets=diet, allergies=allergy, sort=sort, seed=seed)
         items = [{**summary(r), "kind": "product", "listings": int(r["listings"])} for _, r in df.iloc[offset:offset + limit].iterrows()]
@@ -159,9 +160,13 @@ def product_photo(code: str = Path_(pattern=r"^\d{4,14}$")):
     cached = PHOTO_CACHE / f"{code}.jpg"
     if cached.exists():
         return FileResponse(cached, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+    if time.monotonic() < state.get("photo_host_down_until", 0):
+        raise HTTPException(404, "Photo unavailable right now")
     try:
         r = httpx.get(url, timeout=6, follow_redirects=False)
     except httpx.HTTPError:
+        # ponytail: one global back-off; a dead photo host shouldn't tie up a worker per card.
+        state["photo_host_down_until"] = time.monotonic() + 60
         raise HTTPException(404, "Photo unavailable right now")
     if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/") or len(r.content) > MAX_PHOTO_BYTES:
         raise HTTPException(404, "Photo unavailable right now")
