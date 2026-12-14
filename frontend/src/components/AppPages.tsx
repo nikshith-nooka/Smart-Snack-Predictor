@@ -4,14 +4,14 @@ import { useTheme, useUser, type ThemeChoice } from '../contexts/AppContext';
 import {
   AlertTriangleIcon, BarChartIcon, ChevronLeftIcon, BookOpenIcon, CameraIcon, CheckCircle2Icon, ChevronRightIcon, ClockIcon, DownloadIcon, FlameIcon,
   HeartIcon, HistoryIcon, InfoIcon, LeafIcon, LogOutIcon, MicIcon, MonitorIcon, MoonIcon, PackageIcon, PlusIcon, ScaleIcon, ScanIcon,
-  SearchIcon, SettingsIcon, SlidersIcon, SparklesIcon, SunIcon, Trash2Icon, TrophyIcon, XIcon,
+  RefreshIcon, SearchIcon, SettingsIcon, SlidersIcon, SparklesIcon, SunIcon, Trash2Icon, TrophyIcon, XIcon,
 } from '../constants';
 import {
   analyzeJournalEntry, avoidList, classifySnackFromImage, compareInput, compareSnacks, daySeed, discover, generatePantrySnacks,
-  generateSnackSuggestions, getSnackDetails, getTodaysPicks, predictLabel, searchSnacks,
+  generateSnackSuggestions, getSnackDetails, getTasteSummary, getTodaysPicks, predictLabel, searchSnacks,
 } from '../lib/api';
-import type { CompareInput, NutrientInput } from '../lib/api';
-import { CATEGORIES, categoryLabel, dailyCalorieGoal, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
+import type { CompareInput, NutrientInput, TasteFeature } from '../lib/api';
+import { CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
 import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SnackDetails, SortOrder, UserProfile } from '../types';
 import {
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
@@ -57,12 +57,19 @@ const RailItem: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div role="listitem" className="flex w-[46vw] max-w-[14rem] shrink-0 md:w-auto md:max-w-none">{children}</div>
 );
 
-const SnackRail: React.FC<{ label: string; load: { data?: GeneratedSnack[]; error?: string; loading: boolean; retry: () => void }; empty?: React.ReactNode; count?: number; extra?: { mood?: Mood } }> = ({ label, load, empty, count = 5, extra }) => {
+const SnackRail: React.FC<{ label: string; load: { data?: GeneratedSnack[]; error?: string; loading: boolean; retry: () => void }; empty?: React.ReactNode; count?: number; extra?: { mood?: Mood }; onDismiss?: (s: GeneratedSnack) => void }> = ({ label, load, empty, count = 5, extra, onDismiss }) => {
   const open = useOpenSnack();
   if (load.error) return <ErrorState message={load.error} onRetry={load.retry} />;
   if (load.loading && !load.data) return <Rail label={label}>{Array.from({ length: count }, (_, i) => <RailItem key={i}><TileSkeleton className="w-full" /></RailItem>)}</Rail>;
   if (!load.data?.length) return <>{empty}</>;
-  return <Rail label={label}>{load.data.map(s => <RailItem key={snackKey(s)}><SnackTile snack={s} onOpen={() => open(s, extra)} /></RailItem>)}</Rail>;
+  return <Rail label={label}>{load.data.map(s => <RailItem key={snackKey(s)}><SnackTile snack={s} onOpen={() => open(s, extra)} onDismiss={onDismiss && (() => onDismiss(s))} /></RailItem>)}</Rail>;
+};
+
+/** "Not for me": remembered for this account, so it stops being suggested; undo it in Settings → Your taste. */
+const useDismiss = () => {
+  const { dismiss } = useUser();
+  const toast = useToast();
+  return (s: GeneratedSnack) => { dismiss(s); toast("Got it. We'll suggest fewer like this.", 'info'); };
 };
 
 // =================================================================================
@@ -70,7 +77,8 @@ const SnackRail: React.FC<{ label: string; load: { data?: GeneratedSnack[]; erro
 // =================================================================================
 
 export const HomePage = () => {
-  const { profile, session, loggedSnacks, snackCoins, streak, fetchChallenges, challenges, saved, history, recordHistory } = useUser();
+  const { profile, session, loggedSnacks, snackCoins, streak, fetchChallenges, challenges, saved, history, recordHistory, taste } = useUser();
+  const notForMe = useDismiss();
   const navigate = useNavigate();
   const open = useOpenSnack();
   const [query, setQuery] = useState('');
@@ -78,7 +86,7 @@ export const HomePage = () => {
   const key = JSON.stringify([p.dietaryPreferences, p.allergies, p.exclusions, p.goals]);
   const avoid = avoidList(p);
 
-  const picks = useLoad(() => getTodaysPicks(p), [key]);
+  const picks = useLoad(() => getTodaysPicks(p, taste), [key, JSON.stringify(taste)]);
   useEffect(() => {
     if (picks.data?.items.length) recordHistory({ source: 'Home', label: "Today's picks", items: picks.data.items, rules: picks.data.rules });
   }, [picks.data, recordHistory]);
@@ -188,8 +196,8 @@ export const HomePage = () => {
 
       {!offline && <>
       <Section title="Picked for you" to="/ideas" linkText="More ideas">
-        {picks.data?.rules && <p className="-mt-1 mb-3 text-sm text-muted-foreground">Ranked by health grade and your answers. Same picks all day.</p>}
-        <SnackRail label="Picked for you" load={{ ...picks, data: picks.data?.items }}
+        {picks.data?.rules && <p className="-mt-1 mb-3 text-sm text-muted-foreground">Ranked by health grade and your answers{hasTaste(taste) ? ', then nudged by what you save, log, open or skip' : ''}. <Link to="/settings#taste" className="font-semibold text-primary underline">Your taste</Link></p>}
+        <SnackRail label="Picked for you" load={{ ...picks, data: picks.data?.items }} onDismiss={notForMe}
           empty={<EmptyState icon={<SparklesIcon />} title="Nothing fits yet" body="No snack matches your diet and everything you avoid. Loosen one in Settings." action={<Button onClick={() => navigate('/settings')}>Open Settings</Button>} />} />
       </Section>
 
@@ -223,11 +231,12 @@ export const HomePage = () => {
 const SORTS: { value: SortOrder; label: string }[] = [
   { value: 'best', label: 'Best grade' }, { value: 'protein', label: 'Most protein' }, { value: 'fibre', label: 'Most fibre' },
   { value: 'less_sugar', label: 'Least sugar' }, { value: 'fewer_calories', label: 'Fewest calories' }, { value: 'widely_sold', label: 'Widely sold' },
+  { value: 'for_you', label: 'For you' },
 ];
 const PAGE = 24;
 
 export const DiscoverPage = () => {
-  const { profile } = useUser();
+  const { profile, taste } = useUser();
   const open = useOpenSnack();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
@@ -243,7 +252,7 @@ export const DiscoverPage = () => {
   useEffect(() => setText(q), [q]);
 
   const set = (k: string, v: string | null) => { const n = new URLSearchParams(params); v ? n.set(k, v) : n.delete(k); setParams(n, { replace: true }); };
-  const filters = { q, category, sort, diets: mine ? p.dietaryPreferences : [], avoid: mine ? avoidList(p) : [] };
+  const filters = { q, category, sort, diets: mine ? p.dietaryPreferences : [], avoid: mine ? avoidList(p) : [], taste: sort === 'for_you' ? taste : undefined };
 
   const load = (offset: number) => {
     setState({ loading: true });
@@ -251,7 +260,7 @@ export const DiscoverPage = () => {
       .then(r => { setItems(prev => (offset ? [...prev, ...r.items] : r.items)); setTotal(r.total); setState({ loading: false }); })
       .catch(e => setState({ loading: false, error: errorText(e) }));
   };
-  useEffect(() => { load(0); }, [q, category, sort, mine, tick, JSON.stringify(filters.diets), JSON.stringify(filters.avoid)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(0); }, [q, category, sort, mine, tick, JSON.stringify(filters.diets), JSON.stringify(filters.avoid), JSON.stringify(filters.taste)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const Filters = (
     <div className="space-y-6">
@@ -267,6 +276,7 @@ export const DiscoverPage = () => {
         <select id="sort" value={sort} onChange={e => set('sort', e.target.value === 'best' ? null : e.target.value)} className={inputClass}>
           {SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
+        {sort === 'for_you' && <p className="mt-2 text-xs text-muted-foreground">{hasTaste(taste) ? 'Best grade first, nudged by what you save, log, open or skip.' : 'Save, log or open a few snacks and this order will learn from them. Until then it is the same as Best grade.'}</p>}
       </div>
       <div className="rounded-tile bg-sand p-3">
         <Toggle checked={mine} onChange={v => set('mine', v ? null : '0')} label="Match my diet and avoid list"
@@ -324,7 +334,8 @@ const CRAVINGS = ['Something sweet', 'Salty', 'Crunchy', 'Chocolate', 'Fruity', 
 const ACTIVITIES = ['After the gym', 'Study session', 'Movie night', 'Long walk'];
 
 export const IdeasPage = () => {
-  const { profile, recordHistory } = useUser();
+  const { profile, recordHistory, taste } = useUser();
+  const notForMe = useDismiss();
   const open = useOpenSnack();
   const [craving, setCraving] = useState('');
   const [activity, setActivity] = useState('');
@@ -337,7 +348,7 @@ export const IdeasPage = () => {
     e?.preventDefault();
     setBusy(true); setError('');
     try {
-      const r = await generateSnackSuggestions(profile!, craving, activity, mood);
+      const r = await generateSnackSuggestions(profile!, craving, activity, mood, taste);
       setResult(r);
       recordHistory({ source: 'Ideas', label: [craving, activity, mood && `feeling ${mood.toLowerCase()}`].filter(Boolean).join(', ') || 'Any snack', items: r.items, rules: r.rules, mood: mood || undefined });
     } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
@@ -369,7 +380,8 @@ export const IdeasPage = () => {
         <section className="mt-8" aria-live="polite">
           <h2 className="text-xl font-semibold">{result.items.length} ideas for you</h2>
           {result.items.length ? (
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">{result.items.map(s => <SnackTile key={snackKey(s)} snack={s} onOpen={() => open(s, { mood: mood || undefined })} note={s.pantryUses ? `Uses your ${s.pantryUses.join(', ')}` : undefined} />)}</div>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">{result.items.map(s => <SnackTile key={snackKey(s)} snack={s} onOpen={() => open(s, { mood: mood || undefined })} note={s.pantryUses ? `Uses your ${s.pantryUses.join(', ')}` : undefined}
+              onDismiss={() => { notForMe(s); setResult(r => r && { ...r, items: r.items.filter(x => snackKey(x) !== snackKey(s)) }); }} />)}</div>
           ) : <EmptyState title="No ideas fit" body="Nothing matches all your choices. Try another craving, or loosen your diet in Settings." />}
           <RulesNote rules={result.rules} />
         </section>
@@ -383,7 +395,7 @@ const RulesNote: React.FC<{ rules: string[] }> = ({ rules }) => rules.length ? (
     <summary className="cursor-pointer font-semibold">How we picked these</summary>
     <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
       {rules.map(r => <li key={r}>{r}</li>)}
-      <li>Ranked 70% by health grade and 30% by your goals, craving, activity, mood and time of day.</li>
+      <li>Ranked 70% by health grade and 30% by your goals, craving, activity, mood and time of day. What you save, log, open or skip can move a snack a little, never past a better grade.</li>
     </ul>
   </details>
 ) : null;
@@ -397,7 +409,7 @@ export const SnackDetailPage = () => {
   const location = useLocation();
   const navState = location.state as { snack?: GeneratedSnack | SnackDetails; mood?: Mood } | null;
   const stateSnack = navState?.snack;
-  const { profile, logSnack } = useUser();
+  const { profile, logSnack, recordView } = useUser();
   const navigate = useNavigate();
   const open = useOpenSnack();
   const toast = useToast();
@@ -415,6 +427,7 @@ export const SnackDetailPage = () => {
     }
     return getSnackDetails(snackId!, p);
   }, [snackId, key]);
+  useEffect(() => { if (load.data) recordView(load.data); }, [load.data, recordView]);
 
   if (load.loading && !load.data) return (
     <div aria-busy="true">
@@ -1067,6 +1080,71 @@ export const ChallengesPage = () => {
 
 const ACTIVITY: ActivityLevel[] = ['Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
 
+const TASTE_ROWS: { kind: 'saved' | 'logged' | 'viewed' | 'dismissed'; label: string; action: string; note: string }[] = [
+  { kind: 'saved', label: 'Saved snacks', action: 'Forget', note: 'Your saved list stays; only its effect on picks is reset.' },
+  { kind: 'logged', label: 'Logged snacks', action: 'Forget', note: 'Your log stays; only its effect on picks is reset.' },
+  { kind: 'viewed', label: 'Snacks you opened', action: 'Clear', note: 'The last 30 snack pages you opened.' },
+  { kind: 'dismissed', label: 'Marked "not for me"', action: 'Clear', note: 'These are never suggested again until you clear them.' },
+];
+
+/** What the app has learned from this account's own actions, with a reset for each signal. */
+const TasteSection = () => {
+  const { taste, dismissed, resetTaste, undismiss } = useUser();
+  const toast = useToast();
+  const learned = hasTaste(taste);
+  const summary = useLoad(() => (learned ? getTasteSummary(taste) : Promise.resolve(null)), [JSON.stringify(taste)]);
+  const s = summary.data;
+  const likes = s ? [...s.categories, ...s.brands, ...s.words.slice(0, 5)] : [];
+  // Categories by name, brands marked as brands, name words in quotes, so each chip says what kind of thing it is.
+  const chip = (f: TasteFeature) => (f.kind === 'brand' ? `${f.label} (brand)` : f.kind === 'word' ? `"${f.label}"` : f.label);
+  const reset = (kind: typeof TASTE_ROWS[number]['kind'] | 'all') => { resetTaste(kind); toast(kind === 'all' ? 'Your taste is reset' : 'Done', 'info'); };
+  return (
+    <Card className="mt-8 scroll-mt-24 p-5 md:p-6" id="taste">
+      <h2 className="font-display text-xl font-semibold">Your taste</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Learned only from what you save, log, open or mark "not for me" here, and kept in this browser. It reorders snacks that already fit your diet, allergies, avoid list and goals, and never brings back anything they leave out.</p>
+      {!learned ? (
+        <p className="mt-4 rounded-tile bg-sand p-3 text-sm">Nothing learned yet. Save, log or open a few snacks, or tap "Not for me" on a pick.</p>
+      ) : summary.error ? <div className="mt-4"><ErrorState message={summary.error} onRetry={summary.retry} /></div> : (
+        <div className="mt-4 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold">You lean towards</h3>
+            {summary.loading && !s ? <div className="skeleton mt-2 h-8 w-2/3" /> : likes.length ? (
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {likes.map(f => <li key={f.label + f.key} className="rounded-full bg-primary-soft px-3 py-1 text-sm" title={f.from.length ? `From ${f.from.join(', ')}` : undefined}>
+                  <span className="font-semibold">{chip(f)}</span>{f.from[0] && <span className="text-muted-foreground"> · from {f.from[0]}{f.from.length > 1 ? ` +${f.from.length - 1}` : ''}</span>}</li>)}
+              </ul>
+            ) : <p className="mt-1 text-sm text-muted-foreground">Nothing yet.</p>}
+          </div>
+          {s && s.fewer.length > 0 && (
+            <div>
+              <h3 className="text-sm font-semibold">Fewer of</h3>
+              <ul className="mt-2 flex flex-wrap gap-2">{s.fewer.map(f => <li key={f.label + f.key} className="rounded-full bg-sand px-3 py-1 text-sm">{chip(f)}</li>)}</ul>
+            </div>
+          )}
+        </div>
+      )}
+      <ul className="mt-5 divide-y divide-line/60">
+        {TASTE_ROWS.map(r => (
+          <li key={r.kind} className="flex items-center gap-3 py-3">
+            <div className="flex-1"><p className="font-medium">{r.label} <span className="tabular text-muted-foreground">({taste[r.kind].length})</span></p><p className="text-xs text-muted-foreground">{r.note}</p></div>
+            <Button variant="secondary" size="sm" disabled={!taste[r.kind].length} onClick={() => reset(r.kind)}>{r.action}</Button>
+          </li>
+        ))}
+      </ul>
+      {dismissed.length > 0 && (
+        <details className="mt-2 rounded-tile bg-sand p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Snacks marked "not for me"</summary>
+          <ul className="mt-2 space-y-1">{dismissed.map(x => (
+            <li key={snackKey(x.snack)} className="flex items-center gap-2"><span className="flex-1 truncate">{x.snack.name}</span>
+              <Button variant="ghost" size="sm" onClick={() => undismiss(x.snack)} aria-label={`Undo not for me: ${x.snack.name}`}>Undo</Button></li>
+          ))}</ul>
+        </details>
+      )}
+      <Button variant="danger" size="sm" className="mt-4" disabled={!learned} onClick={() => reset('all')}><RefreshIcon className="h-4 w-4" />Reset all taste</Button>
+    </Card>
+  );
+};
+
 export const SettingsPage = () => {
   const { profile, setProfile, session, logOut, deleteMyData, downloadMyData } = useUser();
   const { choice, setChoice } = useTheme();
@@ -1077,6 +1155,8 @@ export const SettingsPage = () => {
   const dirty = JSON.stringify(draft) !== JSON.stringify(profile);
   const num = (v: string) => (v.trim() === '' ? null : Math.max(0, Number(v)) || null);
   const guest = session?.id === 'guest';
+  const { hash } = useLocation();
+  useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [hash]);
 
   const save = (e: React.FormEvent) => { e.preventDefault(); setProfile(draft); toast('Settings saved. New ideas use them now.'); };
 
@@ -1102,7 +1182,9 @@ export const SettingsPage = () => {
         </div>
       </form>
 
-      <Card className="mt-8 p-5 md:p-6">
+      <TasteSection />
+
+      <Card className="mt-6 p-5 md:p-6">
         <h2 className="font-display text-xl font-semibold">Appearance</h2>
         <div className="mt-3"><Segmented<ThemeChoice> label="Theme" value={choice} onChange={setChoice} options={[
           { value: 'system', label: 'System', icon: <MonitorIcon className="h-4 w-4" /> }, { value: 'light', label: 'Light', icon: <SunIcon className="h-4 w-4" /> }, { value: 'dark', label: 'Dark', icon: <MoonIcon className="h-4 w-4" /> }]} /></div>
@@ -1116,7 +1198,7 @@ export const SettingsPage = () => {
           <Button variant="secondary" onClick={() => { logOut(); navigate('/'); }}><LogOutIcon className="h-4 w-4" />{guest ? 'Leave guest mode' : 'Log out'}</Button>
           <Button variant="danger" onClick={() => (confirmDelete ? (deleteMyData(), navigate('/')) : setConfirmDelete(true))}><Trash2Icon className="h-4 w-4" />{confirmDelete ? 'Tap again to delete everything' : guest ? 'Clear guest data' : 'Delete my account'}</Button>
         </div>
-        {confirmDelete && <p className="mt-2 text-sm text-danger">This removes your profile, log, saved snacks, history and journal from this browser. It can't be undone.</p>}
+        {confirmDelete && <p className="mt-2 text-sm text-danger">This removes your profile, log, saved snacks, history, journal and taste from this browser. It can't be undone.</p>}
       </Card>
     </div>
   );
