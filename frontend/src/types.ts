@@ -1,8 +1,11 @@
-
 export type DietaryPreference = "None" | "Vegetarian" | "Vegan" | "Gluten-Free" | "Keto";
 export type ActivityLevel = "Sedentary" | "Lightly Active" | "Moderately Active" | "Very Active";
 export type Goal = "Lose Weight" | "Maintain Weight" | "Gain Muscle" | "Eat Healthier";
 export type Mood = "Happy" | "Stressed" | "Tired" | "Neutral" | "Sad" | "Energetic" | "Calm";
+/** Discover categories, as the backend names them. */
+export type Category = "homemade" | "sweets" | "chocolate" | "biscuits" | "pastries" | "nuts" | "crisps" | "dried-fruit";
+export type SortOrder = "best" | "protein" | "fibre" | "less_sugar" | "fewer_calories" | "widely_sold";
+export type Budget = "low" | "medium" | "high";
 
 export interface Challenge {
   id: string;
@@ -16,15 +19,22 @@ export interface Challenge {
 
 export interface UserProfile {
   name: string;
-  age: number;
-  height: number; // in cm
-  weight: number; // in kg
+  /** Optional body details, only used for the daily calorie estimate. */
+  age: number | null;
+  height: number | null; // cm
+  weight: number | null; // kg
+  activityLevel: ActivityLevel;
   dietaryPreferences: DietaryPreference[];
   allergies: string[];
-  activityLevel: ActivityLevel;
+  /** Ingredients left out for any reason ("palm oil"); filtered like allergy words. */
+  exclusions: string[];
   goals: Goal[];
+  favouriteCategories: Category[];
+  /** Stored only: the snack data has no prices. */
+  budget: Budget | null;
   pantryItems: string[];
-  challenges: Challenge[];
+  /** True once onboarding was finished or skipped. */
+  setupDone: boolean;
 }
 
 export type SnackClassification = "Healthy" | "Unhealthy";
@@ -56,7 +66,8 @@ export interface GeneratedSnack {
   name: string;
   classification: SnackClassification; // rule: model grade A/B = Healthy
   reason: string;
-  // Fields added by the local backend
+  /** Predicted grade, present even on light list results that carry no full prediction. */
+  grade: Grade;
   code?: string;              // Open Food Facts barcode, when the snack is a catalogue product
   brand?: string;
   imageUrl?: string;
@@ -66,7 +77,11 @@ export interface GeneratedSnack {
   servingG?: number | null;
   snackId?: string;           // recipe, estimate or USDA food id: opens /snack/<snackId>
   kind?: 'product' | 'recipe' | 'estimate' | 'food' | 'pairing';
+  subgroup?: string;          // Open Food Facts sub-group ("Nuts", "Sweets")
   pantryUses?: string[];      // pantry items a recipe uses
+  allergyConflicts?: string[];
+  /** Barcodes listed under this name in Open Food Facts (Discover's "widely sold" order). */
+  listings?: number;
 }
 
 /** What the scanner saw in a photo without a known barcode. */
@@ -84,31 +99,26 @@ export interface ScanResult {
   photo: { isFood: boolean; sure: boolean; guesses: PhotoGuess[] } | null;
 }
 
-export type ImageClassificationResult = GeneratedSnack;
-
 /** Per 100 g. */
 export interface Nutrition {
   calories: number;
-  protein: number; // in grams
-  carbs: number; // in grams
-  fat: number; // in grams
-  fiber: number | null; // in grams; null when not declared
-  sugar: number; // in grams;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber: number | null; // null when not declared
+  sugar: number;
   saturatedFat?: number;
   salt?: number;
   fruitsVegLegumes?: number | null; // %
 }
 
 export interface SnackDetails extends GeneratedSnack {
-  photoPrompt?: string;
-  imageUrl?: string;
   ingredients: string[];
   instructions: string[];
   nutrition: Nutrition;
   alternatives: string[];
   variations: string[];
   allergyConflicts: string[];
-  // Fields added by the local backend
   alternativeItems?: GeneratedSnack[];
   variationItems?: GeneratedSnack[];
   diet?: { vegan: boolean; vegetarian: boolean; gluten_free: boolean };
@@ -132,10 +142,28 @@ export interface LoggedSnack {
 }
 
 export interface JournalEntry {
-    id: string;
-    text: string;
-    detectedMood: Mood;
-    suggestion: GeneratedSnack;
-    timestamp: string;
-    moodProbabilities?: Partial<Record<Mood, number>>;
+  id: string;
+  text: string;
+  detectedMood: Mood;
+  suggestion: GeneratedSnack;
+  timestamp: string;
+  moodProbabilities?: Partial<Record<Mood, number>>;
+}
+
+export interface SavedSnack {
+  snack: GeneratedSnack;
+  savedAt: string;
+}
+
+/** One batch of suggestions, kept so people can find an idea again. */
+export interface HistoryEntry {
+  id: string;
+  at: string;
+  source: 'Home' | 'Ideas' | 'Journal' | 'Scan' | 'Pantry';
+  /** What was asked ("something salty, after the gym") or what was seen. */
+  label: string;
+  items: GeneratedSnack[];
+  /** Rules the server applied (diet, allergies, goals...). */
+  rules?: string[];
+  mood?: Mood;
 }
