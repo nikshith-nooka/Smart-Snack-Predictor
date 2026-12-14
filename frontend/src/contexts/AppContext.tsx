@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { Challenge, GeneratedSnack, HistoryEntry, JournalEntry, LoggedSnack, SavedSnack, SnackDetails, UserProfile } from '../types';
+import type { Challenge, GeneratedSnack, HistoryEntry, JournalEntry, LoggedSnack, SavedSnack, SnackDetails, TasteEvent, TasteResets, TasteSignals, UserProfile } from '../types';
 import { createAccount, dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, logIn, migrateLegacy, setSession, type DataKey } from '../lib/accounts';
-import { addHistory, applySnackToChallenges, emptyProfile, healthyStreakDays, normaliseProfile, snackKey, toggleSaved, weekId, weeklyChallenges } from '../lib/rules';
+import { addHistory, addTasteEvent, applySnackToChallenges, emptyProfile, healthyStreakDays, normaliseProfile, snackKey, tasteId, tasteSignals, toggleSaved, weekId, weeklyChallenges } from '../lib/rules';
 
 // ---------- theme (per device) ----------
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -44,6 +44,15 @@ type UserContextType = {
   isSaved: (snack: GeneratedSnack) => boolean;
   recordHistory: (entry: Omit<HistoryEntry, 'id' | 'at'>) => void;
   clearHistory: () => void;
+  /** Taste: "not for me" snacks, recently opened snacks, and when saved/logged snacks stopped counting. */
+  dismissed: TasteEvent[];
+  viewed: TasteEvent[];
+  tasteResets: TasteResets;
+  taste: TasteSignals;
+  dismiss: (snack: GeneratedSnack) => void;
+  undismiss: (snack: GeneratedSnack) => void;
+  recordView: (snack: GeneratedSnack) => void;
+  resetTaste: (what: 'saved' | 'logged' | 'viewed' | 'dismissed' | 'all') => void;
 };
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -73,6 +82,7 @@ const sessionFor = (id: string | null): Session | null => {
 type UserData = {
   profile: UserProfile | null; loggedSnacks: LoggedSnack[]; snackCoins: number; challenges: Challenge[];
   challengesWeek: string; journalEntries: JournalEntry[]; saved: SavedSnack[]; history: HistoryEntry[];
+  dismissed: TasteEvent[]; viewed: TasteEvent[]; tasteResets: TasteResets;
 };
 const loadData = (id: string | null): UserData => {
   const r = <T,>(k: DataKey, f: T) => (id ? read<T>(dataKey(id, k), f) : f);
@@ -80,6 +90,7 @@ const loadData = (id: string | null): UserData => {
     profile: normaliseProfile(r<UserProfile | null>('profile', null)), loggedSnacks: r('loggedSnacks', []), snackCoins: r('snackCoins', 0),
     challenges: r('challenges', []), challengesWeek: r('challengesWeek', ''), journalEntries: r('journalEntries', []),
     saved: r('saved', []), history: r('history', []),
+    dismissed: r('dismissed', []), viewed: r('viewed', []), tasteResets: r('tasteResets', {}),
   };
 };
 
@@ -179,6 +190,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [update]);
   const clearHistory = () => persist('history', []);
 
+  const taste = useMemo(() => tasteSignals(data.saved, data.loggedSnacks, data.viewed, data.dismissed, data.tasteResets),
+    [data.saved, data.loggedSnacks, data.viewed, data.dismissed, data.tasteResets]);
+  const dismiss = (s: GeneratedSnack) => { if (tasteId(s)) update('dismissed', d => addTasteEvent(d, s)); };
+  const undismiss = (s: GeneratedSnack) => update('dismissed', d => d.filter(x => snackKey(x.snack) !== snackKey(s)));
+  const recordView = useCallback((s: GeneratedSnack) => {
+    // Only the fields the list needs: a detail page carries ingredients and steps we don't need to keep twice.
+    if (tasteId(s)) update('viewed', v => addTasteEvent(v, { name: s.name, brand: s.brand, code: s.code, snackId: s.snackId, kind: s.kind, grade: s.grade, classification: s.classification, reason: '', category: s.category }, 30));
+  }, [update]);
+  const resetTaste = (what: 'saved' | 'logged' | 'viewed' | 'dismissed' | 'all') => {
+    const now = new Date().toISOString();
+    if (what === 'saved' || what === 'logged') update('tasteResets', r => ({ ...r, [what]: now }));
+    if (what === 'viewed' || what === 'dismissed') persist(what, []);
+    if (what === 'all') { persist('tasteResets', { saved: now, logged: now }); persist('viewed', []); persist('dismissed', []); }
+  };
+
   return (
     <ThemeContext.Provider value={{ choice, setChoice, dark }}>
       <UserContext.Provider value={{
@@ -186,6 +212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         challenges: data.challenges, journalEntries: data.journalEntries, saved: data.saved, history: data.history,
         signUp, logInWith, continueAsGuest, logOut, deleteMyData, downloadMyData, setProfile, updateProfile,
         logSnack, removeLog, updatePantry, addJournalEntry, fetchChallenges, toggleSave, isSaved, recordHistory, clearHistory,
+        dismissed: data.dismissed, viewed: data.viewed, tasteResets: data.tasteResets, taste, dismiss, undismiss, recordView, resetTaste,
       }}>
         {children}
       </UserContext.Provider>
