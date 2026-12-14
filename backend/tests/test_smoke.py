@@ -232,3 +232,19 @@ def test_product_photo_is_fetched_once_and_cached(client, cat, monkeypatch, tmp_
     no_photo = cat.df[cat.df["image_url"] == ""].index
     if len(no_photo):
         assert client.get(f"/api/product-photo/{no_photo[0]}").status_code == 404
+
+
+def test_product_photo_backs_off_when_the_host_is_down(client, cat, monkeypatch, tmp_path):
+    import httpx
+    from app import main
+    codes = cat.df[cat.df["image_url"].str.startswith(main.PHOTO_HOST)].index[:2]
+    calls = []
+
+    def down(url, **kw):
+        calls.append(url)
+        raise httpx.ConnectError("reset")
+    monkeypatch.setattr(main, "PHOTO_CACHE", tmp_path)
+    monkeypatch.setattr(main.httpx, "get", down)
+    monkeypatch.setitem(main.state, "photo_host_down_until", 0)
+    assert [client.get(f"/api/product-photo/{c}").status_code for c in codes] == [404, 404]
+    assert len(calls) == 1  # the second photo doesn't wait on the dead host
