@@ -38,6 +38,13 @@ class Profile(BaseModel):
     allergies: list[Allergy] = Field(default_factory=list, max_length=20)
     goals: list[Goal] = Field(default_factory=list, max_length=4)
     pantryItems: list[Item] = Field(default_factory=list, max_length=30)
+    # Ingredients the person leaves out for any reason ("palm oil", "coconut"): filtered like allergy words.
+    exclusions: list[Item] = Field(default_factory=list, max_length=30)
+
+    @property
+    def avoid(self) -> list[str]:
+        """Allergies plus excluded ingredients: everything a suggestion must not contain."""
+        return list(dict.fromkeys(self.allergies + self.exclusions))
 
 
 class PredictRequest(BaseModel):
