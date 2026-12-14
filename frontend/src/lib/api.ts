@@ -1,5 +1,5 @@
 // Client for the local FastAPI backend (/api/*). Shapes the server's answers into the app's types.
-import type { Category, GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SnackDetails, SortOrder, UserProfile } from '../types';
+import type { Category, GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SnackDetails, SortOrder, TasteSignals, UserProfile } from '../types';
 import { classify, splitIngredients, timeOfDay } from './rules';
 
 type ApiNutrients = {
@@ -11,6 +11,7 @@ type ApiSnack = {
     serving_g?: number | null; predicted_grade?: Grade; official_grade?: Grade | null;
     prediction?: Prediction; reason?: string; subgroup?: string; listings?: number;
     id?: string; kind?: GeneratedSnack['kind']; uses?: string[]; allergy_conflicts?: string[];
+    category?: Category | null; personal_reason?: string | null;
 };
 type ApiDetail = ApiSnack & {
     ingredients?: string; ingredients_list?: string[]; instructions?: string[]; ingredients_incomplete: boolean;
@@ -79,31 +80,33 @@ export const toSnack = (s: ApiSnack): GeneratedSnack => {
         pantryUses: s.uses?.length ? s.uses : undefined,
         allergyConflicts: s.allergy_conflicts,
         listings: s.listings,
+        category: s.category ?? undefined,
+        personalReason: s.personal_reason ?? undefined,
     };
 };
 
 export type Suggestions = { items: GeneratedSnack[]; rules: string[] };
 
-export const generateSnackSuggestions = async (profile: UserProfile, craving: string, activity: string, mood: Mood | ''): Promise<Suggestions> => {
+export const generateSnackSuggestions = async (profile: UserProfile, craving: string, activity: string, mood: Mood | '', taste?: TasteSignals): Promise<Suggestions> => {
     const r = await post<{ items: ApiSnack[]; rules_applied: string[] }>('/api/recommend', {
-        profile: profileBody(profile), craving, activity, mood: mood || null, limit: 6, seed: Date.now() % 1e6,
+        profile: profileBody(profile), craving, activity, mood: mood || null, limit: 6, seed: Date.now() % 1e6, taste,
     });
     return { items: r.items.map(toSnack), rules: r.rules_applied };
 };
 
-/** Five picks for today: the same all day, new ones tomorrow (seeded by the date). */
-export const getTodaysPicks = async (profile: UserProfile): Promise<Suggestions> => {
+/** Five picks for today, seeded by the date: they change only when your answers or what you save, log or skip do. */
+export const getTodaysPicks = async (profile: UserProfile, taste?: TasteSignals): Promise<Suggestions> => {
     const day = new Date().toDateString();
     const seed = [...day].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 1e6, 7);
     const r = await post<{ items: ApiSnack[]; rules_applied: string[] }>('/api/recommend', {
-        profile: profileBody(profile), time_of_day: timeOfDay(), limit: 5, seed,
+        profile: profileBody(profile), time_of_day: timeOfDay(), limit: 5, seed, taste,
     });
     return { items: r.items.map(toSnack), rules: r.rules_applied };
 };
 
 export const daySeed = (d = new Date()) => Number(`${d.getFullYear()}${d.getMonth() + 1}${d.getDate()}`);
 
-export type DiscoverQuery = { q?: string; category?: Category | ''; sort?: SortOrder | 'shuffle'; diets?: string[]; avoid?: string[]; limit?: number; offset?: number; seed?: number };
+export type DiscoverQuery = { q?: string; category?: Category | ''; sort?: SortOrder | 'shuffle'; diets?: string[]; avoid?: string[]; limit?: number; offset?: number; seed?: number; taste?: TasteSignals };
 
 export const discover = async (o: DiscoverQuery): Promise<{ items: GeneratedSnack[]; total: number }> => {
     const q = new URLSearchParams();
@@ -115,6 +118,7 @@ export const discover = async (o: DiscoverQuery): Promise<{ items: GeneratedSnac
     q.set('limit', String(o.limit ?? 24));
     q.set('offset', String(o.offset ?? 0));
     if (o.seed) q.set('seed', String(o.seed));
+    if (o.sort === 'for_you' && o.taste) (Object.entries(o.taste) as [string, string[]][]).forEach(([k, ids]) => ids.forEach(id => q.append(k, id)));
     const r = await request<{ items: ApiSnack[]; total: number }>(`/api/discover?${q}`);
     return { items: r.items.map(toSnack), total: r.total };
 };
@@ -224,3 +228,9 @@ export const compareSnacks = async (items: CompareInput[]): Promise<{ items: Gen
     const r = await post<{ items: ApiSnack[]; best_index: number }>('/api/compare', { items });
     return { items: r.items.map(toSnack), bestIndex: r.best_index };
 };
+
+export type TasteFeature = { kind: 'cat' | 'brand' | 'word'; key: string; label: string; weight: number; from: string[] };
+export type TasteSummary = { categories: TasteFeature[]; brands: TasteFeature[]; words: TasteFeature[]; fewer: TasteFeature[]; counts: Record<keyof TasteSignals, number> };
+
+/** What the server makes of these signals: the same weights it uses to order picks. */
+export const getTasteSummary = (taste: TasteSignals): Promise<TasteSummary> => post<TasteSummary>('/api/taste', taste);
