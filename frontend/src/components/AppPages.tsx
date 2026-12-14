@@ -8,11 +8,13 @@ import {
 } from '../constants';
 import {
   analyzeJournalEntry, avoidList, classifySnackFromImage, compareInput, compareSnacks, daySeed, discover, generatePantrySnacks,
-  generateSnackSuggestions, getSnackDetails, getTasteSummary, getTodaysPicks, predictLabel, searchSnacks,
+  generateSnackSuggestions, getCollections, getSnackDetails, getSwaps, getTasteSummary, getTodaysPicks, isOffline, predictLabel, searchSnacks,
 } from '../lib/api';
-import type { CompareInput, NutrientInput, TasteFeature } from '../lib/api';
+import type { CompareInput, DiscoverResult, NutrientInput, TasteFeature } from '../lib/api';
+import { findLocalSnack, hasCachedSnackPage, isSavedEarlier, offlineSnacks, pendingOffline, swapCandidates, useOnline } from '../lib/offline';
+import { InstallCard, OfflineState } from './Offline';
 import { CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
-import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SnackDetails, SortOrder, UserProfile } from '../types';
+import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, UserProfile } from '../types';
 import {
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
   SaveButton, Section, Segmented, SnackPhoto, SnackRow, SnackTile, Spinner, TileSkeleton, Toggle, inputClass, kindLabel, useToast,
@@ -39,12 +41,13 @@ export const useOpenSnack = () => {
 
 /** Load data with loading, error and retry states. */
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  // offline: the request never reached the server, so pages show what this device keeps instead of an error.
+  const [state, setState] = useState<{ data?: T; error?: string; offline?: boolean; loading: boolean }>({ loading: true });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
     setState(s => ({ data: s.data, loading: true }));
-    fn().then(data => live && setState({ data, loading: false }), e => live && setState({ error: errorText(e), loading: false }));
+    fn().then(data => live && setState({ data, loading: false }), e => live && setState({ error: errorText(e), offline: isOffline(e), loading: false }));
     return () => { live = false; };
   }, [...deps, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return { ...state, retry: () => setTick(t => t + 1) };
@@ -86,20 +89,23 @@ export const HomePage = () => {
   const key = JSON.stringify([p.dietaryPreferences, p.allergies, p.exclusions, p.goals]);
   const avoid = avoidList(p);
 
-  const picks = useLoad(() => getTodaysPicks(p, taste), [key, JSON.stringify(taste)]);
+  const online = useOnline();
+  // receivedAt vs the server's generated_at tells a fresh answer from the copy the service worker kept.
+  const picks = useLoad(() => getTodaysPicks(p, taste).then(r => ({ ...r, receivedAt: Date.now() })), [key, JSON.stringify(taste), online]);
+  const savedEarlier = !!picks.data && isSavedEarlier(picks.data.generatedAt, picks.data.receivedAt);
   useEffect(() => {
-    if (picks.data?.items.length) recordHistory({ source: 'Home', label: "Today's picks", items: picks.data.items, rules: picks.data.rules });
-  }, [picks.data, recordHistory]);
+    if (picks.data?.items.length && !savedEarlier) recordHistory({ source: 'Home', label: "Today's picks", items: picks.data.items, rules: picks.data.rules });
+  }, [picks.data, savedEarlier, recordHistory]);
   const inspiration = useLoad(() => discover({ category: 'homemade', sort: 'shuffle', seed: daySeed(), diets: p.dietaryPreferences, avoid, limit: 12 }).then(r => {
     // Respect the Eat Healthier goal, then prefer a recipe that has a photo.
     const ok = p.goals.includes('Eat Healthier') ? r.items.filter(s => s.grade === 'A' || s.grade === 'B') : r.items;
     const pool = ok.length ? ok : r.items;
     return pool.find(s => s.imageUrl) ?? pool[0] ?? null;
-  }), [key]);
+  }), [key, online]);
   const favourites = p.favouriteCategories.filter(c => c !== 'homemade').slice(0, 2);
-  const fav1 = useLoad(() => favourites[0] ? discover({ category: favourites[0], diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items) : Promise.resolve([]), [key, favourites[0]]);
-  const fav2 = useLoad(() => favourites[1] ? discover({ category: favourites[1], diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items) : Promise.resolve([]), [key, favourites[1]]);
-  const widely = useLoad(() => discover({ sort: 'widely_sold', diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items), [key]);
+  const fav1 = useLoad(() => favourites[0] ? discover({ category: favourites[0], diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items) : Promise.resolve([]), [key, favourites[0], online]);
+  const fav2 = useLoad(() => favourites[1] ? discover({ category: favourites[1], diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items) : Promise.resolve([]), [key, favourites[1], online]);
+  const widely = useLoad(() => discover({ sort: 'widely_sold', diets: p.dietaryPreferences, avoid, limit: 5 }).then(r => r.items), [key, online]);
 
   useEffect(() => { fetchChallenges(); }, [fetchChallenges]);
   const caloriesToday = useMemo(() => {
@@ -112,9 +118,11 @@ export const HomePage = () => {
     return history.filter(h => h.source !== 'Home').flatMap(h => h.items).filter(s => !seen.has(snackKey(s)) && seen.add(snackKey(s))).slice(0, 5);
   }, [history]);
   const active = challenges.find(c => !c.isCompleted);
-  // One message when the service is down, not one per section; the local sections stay.
+  // One message when the service can't be reached, not one per section; the local sections stay.
   const loads = [picks, inspiration, fav1, fav2, widely];
-  const offline = loads.find(l => l.error)?.error;
+  const offline = !online || loads.some(l => l.offline);
+  const failed = offline ? undefined : loads.find(l => l.error)?.error;
+  const stale = !!picks.data && (savedEarlier || offline);
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const name = p.name || (session?.id !== 'guest' ? session?.name : '') || '';
@@ -143,11 +151,13 @@ export const HomePage = () => {
         {CATEGORIES.map(c => <Chip key={c.id} onClick={() => navigate(`/discover?c=${c.id}`)} selected={false}>{c.label}</Chip>)}
       </div>
 
-      {offline && <div className="mt-6"><ErrorState message={offline} onRetry={() => loads.forEach(l => l.error && l.retry())} /></div>}
+      <InstallCard />
+
+      {failed && <div className="mt-6"><ErrorState message={failed} onRetry={() => loads.forEach(l => l.error && l.retry())} /></div>}
 
       <div className="mt-6 grid gap-4 md:grid-cols-[1.4fr_1fr]">
         {/* Daily inspiration: one homemade recipe a day, chosen by the date. */}
-        {offline ? null : (
+        {offline || failed ? null : (
           <Card tone="forest" className="relative overflow-hidden">
             {inspiration.loading && !inspiration.data ? <div className="h-56 animate-pulse bg-primary" /> : inspiration.data ? (
               <div className="grid h-full sm:grid-cols-2">
@@ -194,12 +204,19 @@ export const HomePage = () => {
         </Card>
       </div>
 
-      {!offline && <>
+      {offline && <div className="mt-6"><OfflineState online={online} onOpen={s => open(s)} onRetry={online ? () => loads.forEach(l => l.error && l.retry()) : undefined} /></div>}
+
+      {/* Offline, the service worker may still answer with the last picks it kept: shown, and marked as such. */}
+      {(!offline || stale) && !failed && (
       <Section title="Picked for you" to="/ideas" linkText="More ideas">
-        {picks.data?.rules && <p className="-mt-1 mb-3 text-sm text-muted-foreground">Ranked by health grade and your answers{hasTaste(taste) ? ', then nudged by what you save, log, open or skip' : ''}. <Link to="/settings#taste" className="font-semibold text-primary underline">Your taste</Link></p>}
-        <SnackRail label="Picked for you" load={{ ...picks, data: picks.data?.items }} onDismiss={notForMe}
+        {stale && <p className="-mt-1 mb-3 inline-flex items-center gap-2 rounded-full bg-sand px-3 py-1 text-sm font-semibold"><ClockIcon className="h-4 w-4" />Saved earlier, may be out of date{picks.data?.generatedAt ? ` (${when(picks.data.generatedAt)})` : ''}</p>}
+        {picks.data?.rules && !stale && <p className="-mt-1 mb-3 text-sm text-muted-foreground">Ranked by health grade and your answers{hasTaste(taste) ? ', then nudged by what you save, log, open or skip' : ''}. <Link to="/settings#taste" className="font-semibold text-primary underline">Your taste</Link></p>}
+        <SnackRail label="Picked for you" load={{ ...picks, data: picks.data?.items }} onDismiss={stale ? undefined : notForMe}
           empty={<EmptyState icon={<SparklesIcon />} title="Nothing fits yet" body="No snack matches your diet and everything you avoid. Loosen one in Settings." action={<Button onClick={() => navigate('/settings')}>Open Settings</Button>} />} />
       </Section>
+      )}
+
+      {!offline && !failed && <>
 
       {favourites[0] && <Section title={categoryLabel(favourites[0])} to={`/discover?c=${favourites[0]}`}><SnackRail label={categoryLabel(favourites[0])} load={fav1} /></Section>}
       {favourites[1] && <Section title={categoryLabel(favourites[1])} to={`/discover?c=${favourites[1]}`}><SnackRail label={categoryLabel(favourites[1])} load={fav2} /></Section>}
@@ -229,54 +246,90 @@ export const HomePage = () => {
 // =================================================================================
 
 const SORTS: { value: SortOrder; label: string }[] = [
+  { value: 'relevance', label: 'Best match' },
   { value: 'best', label: 'Best grade' }, { value: 'protein', label: 'Most protein' }, { value: 'fibre', label: 'Most fibre' },
   { value: 'less_sugar', label: 'Least sugar' }, { value: 'fewer_calories', label: 'Fewest calories' }, { value: 'widely_sold', label: 'Widely sold' },
   { value: 'for_you', label: 'For you' },
 ];
 const PAGE = 24;
 
+/** What the search understood, in words: typo fixes, synonyms, and what it left out. */
+const SearchNote: React.FC<{ notes?: SearchNotes | null }> = ({ notes }) => {
+  if (!notes) return null;
+  const fixes = Object.entries(notes.corrected), syns = Object.entries(notes.synonyms);
+  if (!fixes.length && !syns.length && !notes.without.length && !notes.diets.length) return null;
+  return (
+    <ul className="mb-3 space-y-1 text-sm text-muted-foreground">
+      {fixes.map(([typed, fixed]) => <li key={typed}>Showing results for <strong className="text-foreground">{fixed}</strong> (you typed "{typed}").</li>)}
+      {syns.map(([word, other]) => <li key={word}>"{word}" also finds {other.map(o => `"${o}"`).join(' and ')}.</li>)}
+      {notes.without.length > 0 && <li>Leaving out anything that lists {notes.without.join(', ')}, checked like an allergy.</li>}
+      {notes.diets.includes('Gluten-Free') && <li>Only products labelled gluten-free.</li>}
+    </ul>
+  );
+};
+
 export const DiscoverPage = () => {
   const { profile, taste } = useUser();
   const open = useOpenSnack();
+  const online = useOnline();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const category = (params.get('c') ?? '') as Category | '';
-  const sort = (params.get('sort') ?? 'best') as SortOrder;
+  const collection = params.get('col') ?? '';
+  // With search words the default order is the best match; without, the best grade.
+  const sort = (params.get('sort') ?? (q ? 'relevance' : 'best')) as SortOrder;
   const mine = params.get('mine') !== '0';
   const [text, setText] = useState(q);
   const [items, setItems] = useState<GeneratedSnack[]>([]);
   const [total, setTotal] = useState(0);
-  const [state, setState] = useState<{ loading: boolean; error?: string }>({ loading: true });
+  const [meta, setMeta] = useState<Pick<DiscoverResult, 'search' | 'collection'>>({});
+  const [state, setState] = useState<{ loading: boolean; error?: string; offline?: boolean }>({ loading: true });
   const [tick, setTick] = useState(0);
+  const collections = useLoad(() => getCollections(), [online]);
   const p = profile!;
   useEffect(() => setText(q), [q]);
 
-  const set = (k: string, v: string | null) => { const n = new URLSearchParams(params); v ? n.set(k, v) : n.delete(k); setParams(n, { replace: true }); };
-  const filters = { q, category, sort, diets: mine ? p.dietaryPreferences : [], avoid: mine ? avoidList(p) : [], taste: sort === 'for_you' ? taste : undefined };
+  const setMany = (patch: Record<string, string | null>) => {
+    const n = new URLSearchParams(params);
+    Object.entries(patch).forEach(([k, v]) => (v ? n.set(k, v) : n.delete(k)));
+    setParams(n, { replace: true });
+  };
+  const set = (k: string, v: string | null) => setMany({ [k]: v });
+  const filters = { q, category, collection, sort, diets: mine ? p.dietaryPreferences : [], avoid: mine ? avoidList(p) : [], taste: sort === 'for_you' ? taste : undefined };
 
   const load = (offset: number) => {
     setState({ loading: true });
     discover({ ...filters, limit: PAGE, offset })
-      .then(r => { setItems(prev => (offset ? [...prev, ...r.items] : r.items)); setTotal(r.total); setState({ loading: false }); })
-      .catch(e => setState({ loading: false, error: errorText(e) }));
+      .then(r => { setItems(prev => (offset ? [...prev, ...r.items] : r.items)); setTotal(r.total); setMeta({ search: r.search, collection: r.collection }); setState({ loading: false }); })
+      .catch(e => setState({ loading: false, error: errorText(e), offline: isOffline(e) }));
   };
-  useEffect(() => { load(0); }, [q, category, sort, mine, tick, JSON.stringify(filters.diets), JSON.stringify(filters.avoid), JSON.stringify(filters.taste)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(0); }, [q, category, collection, sort, mine, tick, online, JSON.stringify(filters.diets), JSON.stringify(filters.avoid), JSON.stringify(filters.taste)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offline = !online || !!state.offline;
 
   const Filters = (
     <div className="space-y-6">
       <div>
         <h2 className="mb-2 text-sm font-semibold">Category</h2>
         <div className="flex flex-wrap gap-2 md:flex-col md:items-stretch">
-          <Chip selected={!category} onClick={() => set('c', null)} className="md:justify-start">All snacks</Chip>
-          {CATEGORIES.map(c => <Chip key={c.id} selected={category === c.id} onClick={() => set('c', c.id)} className="md:justify-start">{c.label}</Chip>)}
+          <Chip selected={!category && !collection} onClick={() => setMany({ c: null, col: null })} className="md:justify-start">All snacks</Chip>
+          {CATEGORIES.map(c => <Chip key={c.id} selected={category === c.id} onClick={() => setMany({ c: c.id, col: null })} className="md:justify-start">{c.label}</Chip>)}
         </div>
       </div>
+      {collections.data && collections.data.length > 0 && (
+        <div>
+          <h2 className="mb-2 text-sm font-semibold">Collections</h2>
+          <div className="flex flex-wrap gap-2 md:flex-col md:items-stretch">
+            {collections.data.map(c => <Chip key={c.id} selected={collection === c.id} onClick={() => setMany({ col: collection === c.id ? null : c.id, c: null })} className="md:justify-start">{c.title}</Chip>)}
+          </div>
+        </div>
+      )}
       <div>
         <label htmlFor="sort" className="mb-2 block text-sm font-semibold">Sort by</label>
-        <select id="sort" value={sort} onChange={e => set('sort', e.target.value === 'best' ? null : e.target.value)} className={inputClass}>
-          {SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+        <select id="sort" value={sort} onChange={e => set('sort', e.target.value === (q ? 'relevance' : 'best') ? null : e.target.value)} className={inputClass}>
+          {SORTS.filter(s => q || s.value !== 'relevance').map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
-        {sort === 'for_you' && <p className="mt-2 text-xs text-muted-foreground">{hasTaste(taste) ? 'Best grade first, nudged by what you save, log, open or skip.' : 'Save, log or open a few snacks and this order will learn from them. Until then it is the same as Best grade.'}</p>}
+        {sort === 'relevance' && <p className="mt-2 text-xs text-muted-foreground">Name matches first, then brand, then ingredients; among equal matches, the better grade.</p>}
+        {sort === 'for_you' && <p className="mt-2 text-xs text-muted-foreground">{hasTaste(taste) ? 'Best grade first, nudged by what you save, log, open or skip, with similar snacks spread out.' : 'Save, log or open a few snacks and this order will learn from them. Until then it is the same as Best grade.'}</p>}
       </div>
       <div className="rounded-tile bg-sand p-3">
         <Toggle checked={mine} onChange={v => set('mine', v ? null : '0')} label="Match my diet and avoid list"
@@ -284,6 +337,7 @@ export const DiscoverPage = () => {
       </div>
     </div>
   );
+  const heading = meta.collection?.title ?? (category ? categoryLabel(category) : '');
 
   return (
     <div>
@@ -292,22 +346,30 @@ export const DiscoverPage = () => {
         <label htmlFor="discover-q" className="sr-only">Search snacks</label>
         <div className="flex flex-1 items-center gap-2 rounded-full bg-surface px-4 shadow-lift">
           <SearchIcon className="h-5 w-5 text-muted-foreground" />
-          <input id="discover-q" value={text} onChange={e => setText(e.target.value)} placeholder="Search by name, brand or ingredient" className="min-w-0 flex-1 bg-transparent py-3 focus:outline-none" />
+          <input id="discover-q" value={text} onChange={e => setText(e.target.value)} placeholder='Name, brand or ingredient, e.g. "crisps without palm oil"' className="min-w-0 flex-1 bg-transparent py-3 focus:outline-none" />
           {text && <IconButton label="Clear search" onClick={() => { setText(''); set('q', null); }} className="h-8 w-8"><XIcon className="h-4 w-4" /></IconButton>}
         </div>
         <Button type="submit">Search</Button>
       </form>
 
       <details className="group mt-4 md:hidden">
-        <summary className="press inline-flex cursor-pointer list-none items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold"><SlidersIcon className="h-4 w-4" />Filters and sort</summary>
+        <summary className="press inline-flex cursor-pointer list-none items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold"><SlidersIcon className="h-4 w-4" />Filters, collections and sort</summary>
         <div className="mt-4">{Filters}</div>
       </details>
 
       <div className="mt-6 grid gap-8 md:grid-cols-[15rem_1fr]">
         <aside className="hidden md:block" aria-label="Filters"><Card className="sticky top-24 p-5">{Filters}</Card></aside>
         <div>
+          {offline ? <OfflineState online={online} onOpen={s => open(s)} onRetry={online ? () => setTick(t => t + 1) : undefined} what="Search and browsing need a connection." /> : <>
+          {meta.collection && (
+            <div className="mb-4 rounded-tile bg-primary-soft p-4 text-sm">
+              <p className="font-display text-lg font-semibold">{meta.collection.title}</p>
+              <p className="mt-1"><span className="font-semibold">The rule: </span>{meta.collection.rule}</p>
+            </div>
+          )}
+          <SearchNote notes={meta.search} />
           <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">
-            {state.error ? '' : state.loading && !items.length ? 'Searching…' : `${total.toLocaleString()} ${total === 1 ? 'snack' : 'snacks'}${q ? ` for "${q}"` : ''}${category ? ` in ${categoryLabel(category)}` : ''}`}
+            {state.error ? '' : state.loading && !items.length ? 'Searching…' : `${total.toLocaleString()} ${total === 1 ? 'snack' : 'snacks'}${q ? ` for "${q}"` : ''}${heading ? ` in ${heading}` : ''}`}
           </p>
           {state.error && <ErrorState message={state.error} onRetry={() => setTick(t => t + 1)} />}
           {!state.error && !state.loading && items.length === 0 && (
@@ -320,6 +382,7 @@ export const DiscoverPage = () => {
           {!state.loading && items.length < total && (
             <div className="mt-6 flex justify-center"><Button variant="secondary" onClick={() => load(items.length)}>Show {Math.min(PAGE, total - items.length)} more</Button></div>
           )}
+          </>}
         </div>
       </div>
     </div>
@@ -404,15 +467,36 @@ const RulesNote: React.FC<{ rules: string[] }> = ({ rules }) => rules.length ? (
 // SNACK DETAIL
 // =================================================================================
 
+const num = (v: number, unit: string) => (unit === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10);
+
+/** Healthier swaps, each with its reason in the catalogue's own numbers ("Grade B vs D, 40% less sugar per 100 g"). */
+const SwapList: React.FC<{ swaps: Swap[]; from: string; onOpen: (s: GeneratedSnack) => void }> = ({ swaps, from, onOpen }) => (
+  <Card className="divide-y divide-line/60 p-2">
+    {swaps.map(({ snack, why }) => (
+      <div key={snackKey(snack)} className="relative flex gap-3 rounded-tile p-2 hover:bg-sand/60">
+        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-tile"><SnackPhoto snack={snack} small className={snack.kind === 'product' ? '!p-1' : ''} /></div>
+        <div className="min-w-0 flex-1">
+          <button type="button" onClick={() => onOpen(snack)} className="line-clamp-2 text-left font-semibold after:absolute after:inset-0 after:content-['']">{snack.name}</button>
+          <p className="text-sm font-medium text-primary">{why.text}</p>
+          {why.facts.length > 0 && <p className="tabular text-xs text-muted-foreground">{why.facts.map(f => `${f.label[0].toUpperCase()}${f.label.slice(1)} ${num(f.swap, f.unit)} ${f.unit} vs ${num(f.this, f.unit)} ${f.unit}`).join(' · ')}</p>}
+          {why.missing.length > 0 && <p className="text-xs text-muted-foreground">{why.missing.map(m => `${m.label[0].toUpperCase()}${m.label.slice(1)} not listed for ${m.on === 'this' ? from : m.on === 'swap' ? 'this swap' : 'either'}`).join(' · ')}, so it isn't compared.</p>}
+        </div>
+        <GradeBadge grade={snack.grade} className="h-7 w-7 text-sm" />
+      </div>
+    ))}
+  </Card>
+);
+
 export const SnackDetailPage = () => {
   const { snackId } = useParams<{ snackId: string }>();
   const location = useLocation();
   const navState = location.state as { snack?: GeneratedSnack | SnackDetails; mood?: Mood } | null;
   const stateSnack = navState?.snack;
-  const { profile, logSnack, recordView } = useUser();
+  const { profile, logSnack, recordView, saved, viewed, loggedSnacks, history } = useUser();
   const navigate = useNavigate();
   const open = useOpenSnack();
   const toast = useToast();
+  const online = useOnline();
   const [logging, setLogging] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (logging) { logRef.current?.scrollIntoView({ block: 'nearest' }); logRef.current?.focus({ preventScroll: true }); } }, [logging]);
@@ -421,13 +505,19 @@ export const SnackDetailPage = () => {
   const p = profile!;
   const key = JSON.stringify([p.dietaryPreferences, p.allergies, p.exclusions]);
 
-  const load = useLoad<SnackDetails>(async () => {
-    if (stateSnack && !stateSnack.code && !stateSnack.snackId) {
-      return { ingredients: [], instructions: [], alternatives: [], variations: [], allergyConflicts: [], ...stateSnack } as SnackDetails;
+  const load = useLoad<SnackDetails & { offlineCopy?: boolean }>(async () => {
+    const bare = (s: GeneratedSnack | SnackDetails) => ({ ingredients: [], instructions: [], alternatives: [], variations: [], allergyConflicts: [], ...s } as SnackDetails);
+    if (stateSnack && !stateSnack.code && !stateSnack.snackId) return bare(stateSnack);
+    try {
+      return await getSnackDetails(snackId!, p);
+    } catch (e) {
+      // Offline and not in the service worker's cache: what this device kept about the snack, clearly marked.
+      const local = isOffline(e) ? findLocalSnack(snackId!, offlineSnacks(saved, viewed, loggedSnacks, history, 500)) : undefined;
+      if (local) return { ...bare(local), offlineCopy: true };
+      throw e;
     }
-    return getSnackDetails(snackId!, p);
-  }, [snackId, key]);
-  useEffect(() => { if (load.data) recordView(load.data); }, [load.data, recordView]);
+  }, [snackId, key, online]);
+  useEffect(() => { if (load.data && !load.data.offlineCopy) recordView(load.data); }, [load.data, recordView]);
 
   if (load.loading && !load.data) return (
     <div aria-busy="true">
@@ -435,7 +525,12 @@ export const SnackDetailPage = () => {
       <div className="mt-6 space-y-3"><div className="skeleton h-8 w-2/3" /><div className="skeleton h-4 w-1/3" /><div className="skeleton h-32 w-full" /></div>
     </div>
   );
-  if (load.error) return <div><PageHeader title="Snack" back /><ErrorState message={load.error} onRetry={load.retry} /></div>;
+  if (load.error) return (
+    <div><PageHeader title="Snack" back />
+      {load.offline ? <EmptyState icon={<InfoIcon />} title={online ? "We can't reach the snack service" : "You're offline"} body="This snack isn't saved on this device yet. Snacks you open, save or log stay viewable offline." action={<Button variant="secondary" onClick={load.retry}>Try again</Button>} />
+        : <ErrorState message={load.error} onRetry={load.retry} />}
+    </div>
+  );
   const d = load.data!;
   const n = d.nutrition;
   const why = whyThisPick(d, p, navState?.mood);
@@ -446,7 +541,8 @@ export const SnackDetailPage = () => {
   const cmp = compareInput(d);
 
   const confirmLog = () => {
-    logSnack(d, mood, satisfaction);
+    const { offlineCopy: _, ...snack } = d;
+    logSnack(snack, mood, satisfaction);
     setLogging(false);
     toast(`Logged ${d.name}`);
   };
@@ -471,6 +567,7 @@ export const SnackDetailPage = () => {
             </div>
           </header>
 
+          {d.offlineCopy && <Notice>{online ? "We can't reach the snack service" : "You're offline"}: showing what this device saved about this snack. Ingredients, nutrition details and swaps need a connection.</Notice>}
           {d.match && !d.match.exact && <Notice>Closest match for "{d.match.query}": <strong>{d.match.name}</strong>. Not it? Try a simpler name.</Notice>}
           {d.allergyConflicts.length > 0 && (
             <Notice tone="warn"><strong>{allergyHits.length ? 'Allergy alert' : 'Contains something you avoid'}:</strong> its label or ingredients mention {d.allergyConflicts.join(', ')}.</Notice>
@@ -500,7 +597,7 @@ export const SnackDetailPage = () => {
               {d.ingredientsIncomplete && <p className="mt-2 text-sm text-danger">This ingredient list may be incomplete. Check the pack.</p>}
             </section>
           )}
-          {d.ingredients.length === 0 && d.kind === 'product' && <Notice>No ingredient list in Open Food Facts for this product, so allergy checks rely on its name and label.</Notice>}
+          {d.ingredients.length === 0 && d.kind === 'product' && !d.offlineCopy && <Notice>No ingredient list in Open Food Facts for this product, so allergy checks rely on its name and label.</Notice>}
 
           {d.instructions.length > 0 && (
             <section>
@@ -546,7 +643,17 @@ export const SnackDetailPage = () => {
         </aside>
       </div>
 
-      {related && related.length > 0 && (
+      {d.swaps && d.swaps.length > 0 && (
+        <Section title="Healthier swaps">
+          <p className="-mt-1 mb-3 text-sm text-muted-foreground">The same kind of snack with a better grade, within your diet and avoid list. Every number is from the product data, per 100 g.</p>
+          <SwapList swaps={d.swaps} from={d.name} onOpen={open} />
+        </Section>
+      )}
+      {d.swaps && d.swaps.length === 0 && d.grade !== 'A' && !d.offlineCopy && (d.kind === 'product' || d.kind === 'recipe') && (
+        <p className="mt-8 text-sm text-muted-foreground">No better-graded snack of the same kind fits your diet and avoid list{d.kind === 'product' && !d.category ? ', or this product has no category to compare within' : ''}.</p>
+      )}
+
+      {related && related.length > 0 && (!d.swaps?.length || d.classification === 'Healthy') && (
         <Section title={d.classification === 'Healthy' ? 'Similar snacks' : 'Healthier alternatives'}>
           <p className="-mt-1 mb-3 text-sm text-muted-foreground">{d.classification === 'Healthy' ? 'The same kind of snack with the same or a better grade.' : 'The same kind of snack with a better grade.'}</p>
           <Rail label="Related snacks">{related.map(s => <RailItem key={snackKey(s)}><SnackTile snack={s} onOpen={() => open(s)} /></RailItem>)}</Rail>
@@ -620,13 +727,49 @@ export const HistoryPage = () => {
 };
 
 export const LogPage = () => {
-  const { loggedSnacks, removeLog } = useUser();
+  const { loggedSnacks, removeLog, profile, markLogsSynced } = useUser();
   const open = useOpenSnack();
   const navigate = useNavigate();
   const toast = useToast();
+  const online = useOnline();
+  const p = profile!;
+  const pending = pendingOffline(loggedSnacks);
+  const candidates = swapCandidates(loggedSnacks);
+  // Swap ideas are the only part of the log that needs the server. They load when online; entries logged offline
+  // then lose their "offline" mark. The entries themselves never leave this device.
+  const swaps = useLoad(async () => {
+    if (!online || !candidates.length) return [];
+    const out = await Promise.all(candidates.map(l => getSwaps((l.snack.code ?? l.snack.snackId)!, p).then(r => ({ log: l, swap: r.swaps[0] }))));
+    return out.filter(x => x.swap);
+  }, [online, candidates.map(l => l.id).join(), JSON.stringify([p.dietaryPreferences, p.allergies, p.exclusions])]);
+  useEffect(() => {
+    if (online && swaps.data && pending.length) markLogsSynced(pending.map(l => l.id));
+  }, [online, swaps.data, pending.length, markLogsSynced]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div>
       <PageHeader title="Snack log" subtitle="What you ate, when, and how you felt." action={<Link to="/stats" className="press inline-flex h-10 items-center gap-2 rounded-full bg-sand px-4 text-sm font-semibold"><BarChartIcon className="h-4 w-4" />Stats</Link>} />
+      {pending.length > 0 && (
+        <Notice className="mb-4"><strong>{pending.length} {pending.length === 1 ? 'snack' : 'snacks'} logged while offline.</strong> {pending.length === 1 ? "It's" : "They're"} saved on this device like the rest of your log, so there is nothing to upload. Swap ideas for {pending.length === 1 ? 'it' : 'them'} load when you're back online.</Notice>
+      )}
+      {candidates.length > 0 && (
+        <section className="mb-6" aria-labelledby="log-swaps">
+          <h2 id="log-swaps" className="mb-2 text-lg font-semibold">Swap ideas</h2>
+          {!online ? <p className="text-sm text-muted-foreground">Swap ideas need a connection. Your log works as usual.</p>
+            : swaps.loading && !swaps.data ? <div className="skeleton h-20 w-full" />
+            : swaps.offline ? <p className="text-sm text-muted-foreground">We can't reach the snack service, so swap ideas aren't available right now.</p>
+            : swaps.error ? <ErrorState message={swaps.error} onRetry={swaps.retry} />
+            : swaps.data?.length ? (
+              <Card className="divide-y divide-line/60 p-2">
+                {swaps.data.map(({ log, swap }) => (
+                  <div key={log.id} className="p-2">
+                    <p className="text-sm">You logged <strong>{log.snack.name}</strong> (grade {log.snack.grade}). A swap could be:</p>
+                    <SwapList swaps={[swap]} from={log.snack.name} onOpen={open} />
+                  </div>
+                ))}
+              </Card>
+            ) : <p className="text-sm text-muted-foreground">No better-graded swap of the same kind fits your diet and avoid list for your recent snacks.</p>}
+        </section>
+      )}
       {loggedSnacks.length ? (
         <Card className="divide-y divide-line/60 p-2">
           {loggedSnacks.map(l => (
@@ -678,7 +821,7 @@ const CameraView: React.FC<{ onCapture: (file: File) => void; onClose: () => voi
 };
 
 export const ScanPage = () => {
-  const { profile, recordHistory } = useUser();
+  const { profile, recordHistory, saved, viewed, loggedSnacks, history } = useUser();
   const navigate = useNavigate();
   const open = useOpenSnack();
   const [image, setImage] = useState<{ src: string; file: File } | null>(null);
@@ -700,15 +843,25 @@ export const ScanPage = () => {
     setImage({ src: URL.createObjectURL(file), file });
     setResult(null); setError('');
   };
+  const online = useOnline();
+  const noConnection = "Scanning a photo needs a connection: the barcode reader and photo recogniser run on Smart Snack's server. You can still type the barcode of a snack you opened recently.";
   const analyse = async () => {
     if (!image) return;
     setBusy(true); setError(''); setResult(null);
+    if (!online) { setError(noConnection); setBusy(false); return; }
     try {
       const r = await classifySnackFromImage(image.file, profile!);
       setResult(r);
       const items = r.snack ? [r.snack] : (r.photo?.guesses.map(g => g.snack).filter(Boolean) as GeneratedSnack[]);
       if (items.length) recordHistory({ source: 'Scan', label: r.fromBarcode ? 'Barcode scan' : r.snack ? 'Photo scan' : 'Photo scan: best guesses', items });
-    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    } catch (e) { setError(isOffline(e) ? noConnection : errorText(e)); } finally { setBusy(false); }
+  };
+  // Offline, a barcode opens only a snack this device kept (its page in the cache, or saved, opened or logged).
+  const lookUp = async (b: string) => {
+    if (online) return navigate(`/snack/${b}`);
+    const local = findLocalSnack(b, offlineSnacks(saved, viewed, loggedSnacks, history, 500));
+    if (local?.code === b || await hasCachedSnackPage(b)) return navigate(`/snack/${b}`);
+    setError(`Barcode ${b} isn't saved on this device. Looking up a new barcode needs a connection.`);
   };
 
   return (
@@ -734,7 +887,7 @@ export const ScanPage = () => {
             <Button variant="secondary" onClick={() => setCamera(true)}><CameraIcon className="h-5 w-5" />Use camera</Button>
           </div>
           {image && <div className="mt-3 flex gap-3"><Button className="flex-1" loading={busy} onClick={analyse}>Check this snack</Button><Button variant="ghost" onClick={() => { URL.revokeObjectURL(image.src); setImage(null); setResult(null); }}>Clear</Button></div>}
-          <form className="mt-6" onSubmit={e => { e.preventDefault(); const b = barcode.trim(); if (/^\d{4,14}$/.test(b)) navigate(`/snack/${b}`); else setError('A barcode is 4 to 14 digits. Check the number and try again.'); }}>
+          <form className="mt-6" onSubmit={e => { e.preventDefault(); const b = barcode.trim(); if (/^\d{4,14}$/.test(b)) { setError(''); lookUp(b); } else setError('A barcode is 4 to 14 digits. Check the number and try again.'); }}>
             <Field label="Or type the barcode" htmlFor="barcode" hint="The numbers under the bars, for example 3017620422003">
               <div className="flex gap-2"><input id="barcode" inputMode="numeric" autoComplete="off" value={barcode} onChange={e => setBarcode(e.target.value)} className={inputClass} /><Button type="submit" variant="secondary">Look up</Button></div>
             </Field>
@@ -759,6 +912,7 @@ export const ScanPage = () => {
               ))}</Card>
             </div>
           ) : <ErrorState message="We couldn't spot a snack in this photo. Try a closer shot of the food or its barcode." />)}
+          {!online && !error && <Notice className="mb-3">You're offline. Photo scans need a connection; a typed barcode opens snacks you viewed recently.</Notice>}
           {!result && !busy && !error && <Notice>Packaged snack? A sharp photo of the barcode gives the exact product. Without one, we name the snack from 191 common snacks and show a typical version's nutrition.</Notice>}
         </div>
       </div>
@@ -1188,6 +1342,12 @@ export const SettingsPage = () => {
         <h2 className="font-display text-xl font-semibold">Appearance</h2>
         <div className="mt-3"><Segmented<ThemeChoice> label="Theme" value={choice} onChange={setChoice} options={[
           { value: 'system', label: 'System', icon: <MonitorIcon className="h-4 w-4" /> }, { value: 'light', label: 'Light', icon: <SunIcon className="h-4 w-4" /> }, { value: 'dark', label: 'Dark', icon: <MoonIcon className="h-4 w-4" /> }]} /></div>
+      </Card>
+
+      <Card className="mt-6 p-5 md:p-6" id="offline">
+        <h2 className="font-display text-xl font-semibold">App and offline</h2>
+        <p className="mb-3 mt-1 text-sm text-muted-foreground">Without a connection, your saved snacks, history, log, settings and Your taste keep working, because they live in this browser. Snack pages and photos you opened recently stay viewable. New suggestions, search and photo scans need Smart Snack's server. Nothing personal is ever sent there to store.</p>
+        <InstallCard always />
       </Card>
 
       <Card className="mt-6 p-5 md:p-6">
