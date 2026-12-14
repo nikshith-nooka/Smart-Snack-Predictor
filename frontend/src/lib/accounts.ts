@@ -17,7 +17,8 @@ const ACCOUNTS = 'ss.accounts';
 const SESSION = 'ss.session';
 const ITERATIONS = 150_000;
 /** Data keys saved per account. */
-export const DATA_KEYS = ['profile', 'loggedSnacks', 'snackCoins', 'challenges', 'challengesWeek', 'journalEntries', 'saved', 'history'] as const;
+export const DATA_KEYS = ['profile', 'loggedSnacks', 'snackCoins', 'challenges', 'challengesWeek', 'journalEntries', 'saved', 'history',
+  'dismissed', 'viewed', 'tasteResets'] as const;
 export type DataKey = typeof DATA_KEYS[number];
 
 export const dataKey = (accountId: string, key: DataKey) => `ss.u.${accountId}.${key}`;
