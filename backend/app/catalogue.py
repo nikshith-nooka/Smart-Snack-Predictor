@@ -7,14 +7,13 @@ import itertools
 import re
 from pathlib import Path
 
-from functools import lru_cache
-
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer
 
 from app import taste as taste_mod
 from app.models import NUTRIENT_LABELS, NutriScoreModel
+from app.search import Matcher, Query, TextIndex, relevance
 from app.taste import Taste
 
 PROCESSED = Path(__file__).resolve().parents[1] / "data" / "processed"
@@ -64,9 +63,10 @@ CRAVINGS = {
     "creamy": r"cream|yogurt|yoghurt|pudding|custard",
 }
 SUGGESTION_GROUPS = {"Sugary snacks", "Salty snacks"}
-# A sweet craving only looks at sweet snacks, a salty one only at salty snacks (pretzels are filed as "biscuits").
-CRAVING_GROUPS = {"sweet": "Sugary snacks", "chocolate": "Sugary snacks", "chewy": "Sugary snacks",
-                  "salty": "Salty snacks", "savory": "Salty snacks"}
+# A sweet craving only looks at sweet snacks, a salty one only at savoury snacks. The side comes from the display
+# category (below), not Open Food Facts' group: OFF files animal crackers under salty appetizers, but they are sweet.
+CRAVING_SIDES = {"sweet": "sweet", "chocolate": "sweet", "chewy": "sweet", "salty": "savoury", "savory": "savoury"}
+SIDE_CATEGORIES = {"sweet": {"biscuits", "sweets", "chocolate", "pastries", "dried-fruit"}, "savoury": {"crisps", "nuts"}}
 # Category tags alone are unreliable (matzos are filed as sweet biscuits), so the taste must show in the label.
 CRAVING_NUTRIENTS = {
     "sweet": lambda d: d["sugars"] >= 10,
@@ -91,8 +91,8 @@ FOREIGN_NAME_WORDS = re.compile(
     r"|fondente|gusto|classico|nocciole|mit|und|schokolade|oliven|kekse|vollmilch|zartbitter|nuss|salz|gesalzen"
     r"|met|en|smaak|koekjes|chocolade|zout|noten|pinda)\b|smaak|schoko|koek|mandel|meersalz|knusper|erdnuss|haselnuss|vollkorn|gebrannt|kichererbsen|waffeln|ristede|saltede|smaku|\bog\b")
 # Ingredients and meal parts that OFF files under snack groups; never suggest them as a snack.
-NOT_SNACK_NAMES = re.compile(r"\b(?:mix|filling|jam|yogh?urts?|tortillas?|frozen|ground|flour|flaked|slivered|sliced|blanched|powder|drinks?|shakes?|meal"
-                             r"|spreads?|preserves?|marmalade|(?:almond|peanut|cashew|hazelnut|nut|seed|sunflower) butter(?! (?:cups?|filled|pretzels?|bars?|cookies?|crackers?|bites|balls)))\b", re.I)
+NOT_SNACK_NAMES = re.compile(r"\b(?:(?<!trail )(?<!nut )(?<!nuts )(?<!snack )(?<!party )mix|filling|jam|yogh?urts?(?![- ](?:covered|coated|raisins?|pretzels?|chips|bites|melts|drops))|tortillas?|frozen|ground|flour|flaked|slivered|sliced|blanched|powder|drinks?|shakes?|meal"
+                             r"|spreads?|preserves?|marmalade|concentrate|(?<!spelt )(?:whole)?wheat (?:biscuits?|bisks?)|(?:almond|peanut|cashew|hazelnut|nut|seed|sunflower) butter(?! (?:cups?|filled|pretzels?|bars?|cookies?|crackers?|bites|balls)))\b", re.I)
 # Name words too vague to make two products "the same kind of snack".
 GENERIC_NAME_WORDS = {"with", "and", "the", "flavor", "flavored", "flavour", "flavoured", "organic", "natural", "original",
                       "classic", "mini", "minis", "snack", "snacks", "pack", "style", "free", "light", "family", "size",
@@ -113,19 +113,57 @@ SAVOURY_TAGS = r"en:(?:crackers-appetizers|salty-snacks|appetizers|chips-and-fri
 SWEET_NAME = (r"\b(?:graham|animal|cookies?|chocolate|choc|cocoa|sweet|sugar(?:ed)?|honey|caramel|toffee|cinnamon|vanilla|fruit"
               r"|cake bites|cheesecake|cream|icing|iced|frosted|maple|strawberry|raspberry|blueberry|apple|lemon|candy|wafers?|fudge)\b")
 FRUIT_NAME = r"\b(?:apple ?sauce|pear sauce|fruit sauce|compotes?|fruit pur[ée]es?|fruit cups?|fruit pouch(?:es)?)\b"
+# Products whose only tag is "en:snacks" have no OFF group at all; their name decides, or they stay out of Discover
+# and suggestions. Meat snacks, bars, gels and drinks have no Discover category.
+SNACK_ONLY_SKIP = r"\b(?:bars?|jerky|beef|turkey|pork|chicken|salmon|tuna|meat|sausages?|gels?|drinks?|shakes?|powders?|cereals?|granola)\b"
+SNACK_ONLY_RULES = [
+    ("chocolate", r"\b(?:chocolate|choc|cocoa|fudge)\b"),
+    ("sweets", r"\b(?:cand(?:y|ies)|gumm(?:y|ies)|lollipops?|marshmallows?|toffees?|caramels|licorice|liquorice|jelly beans|mints)\b"),
+    ("biscuits", r"\b(?:cookies?|biscuits?|wafers?|graham|animal crackers)\b"),
+    ("dried-fruit", r"\b(?:raisins?|prunes?|sultanas?|freeze[- ]dried|apricots?|dates|figs?|craisins|apple ?sauce|squeezables?)\b"
+                    r"|\bdried (?:\w+ )?(?:fruits?|apples?|mangos?|mangoes|cherries|cranberries|blueberries|bananas?|pineapples?|plums"
+                    r"|peaches|pears|strawberries|berries|kiwis?|papayas?|jackfruit|coconut)\b"
+                    r"|\b(?:apple|banana|mango|strawberry|pineapple|fruit)s? (?:chips|crisps|slices|rings|pieces)\b"),
+    ("crisps", r"\b(?:crackers?|crisps|chips|pretzels?|popcorn|pop corn|seaweed|rice cakes?|puffs|crispbreads?|pork rinds)\b"),
+    ("nuts", r"\b(?:almonds?|cashews?|peanuts?|pistachios?|macadamias?|walnuts?|pecans?|hazelnuts?|nuts|trail mix|seeds|pepitas)\b"),
+]
 FRUIT_TAGS = r"en:(?:compotes|applesauces|fruit-purees|dried-fruits)\b"
 SWEETS_IN_SAVOURY = r"\b(?:cand(?:y|ies)|gumm(?:y|ies)|lollipops?|marshmallows?)\b"
 BISCUITS_IN_SAVOURY = r"\b(?:cookies?|animal crackers|graham crackers?|wafers?)\b"
 # Discover sort orders: (column, ascending). "widely_sold" = barcodes listed under the same name in Open Food Facts.
 SORTS = {"best": ("health_score", False), "protein": ("proteins", False), "fibre": ("fiber", False),
          "less_sugar": ("sugars", True), "fewer_calories": ("energy_kcal", True), "widely_sold": ("listings", False),
-         "for_you": ("health_score", False)}  # plus the person's taste, when they sent any
+         "for_you": ("health_score", False),  # plus the person's taste, when they sent any
+         "relevance": ("health_score", False)}  # with search words: how well they match, blended with the grade
 # Diversity between picks (log-weight units, see Catalogue.diverse): a second snack from the same brand or
 # category, or sharing a name word ("almond"), has to rank clearly higher to make it in; the same snack under
 # another barcode never does. 1.5 means about 45 % higher rank (rank^4 odds).
 BRAND_PENALTY, CATEGORY_PENALTY, WORD_PENALTY = 2.0, 1.5, 1.0
 SHORTLIST = 3000  # best-ranked rows given the full columns; plenty for the pool picks are drawn from
 POOL = 150  # picks are drawn from this many best-ranked names: wide enough that diversity has other kinds to choose
+# Discover "For you": the first SPREAD_ROWS rows (4 pages) are reordered so that each row differs from the
+# SPREAD_WINDOW rows placed just before it (Catalogue.spread). Brand and name-word penalties as for picks, and the
+# same snack under another name ("Almonds", "Natural Almonds") costs SAME_SNACK_PENALTY. No category penalty here:
+# a taste for nuts should still show nuts, just not ten kinds of almonds in a row.
+SPREAD_ROWS, SPREAD_WINDOW, SAME_SNACK_PENALTY = 96, 4, 4.0
+# Collections: fixed rules over real catalogue values, shown in the app word for word.
+COLLECTIONS = {
+    "high-protein-a": ("High protein, grade A",
+                       'Protein gives at least 20 % of the calories (the EU rule for a "high protein" claim), and the health grade is A.'),
+    "under-100-kcal": ("Under 100 kcal",
+                       "Under 100 kcal in one serving, worked out from the serving size on the pack and its calories per 100 g. "
+                       "Products that list no serving size are left out."),
+    "vegan-nut-free": ("Vegan & nut-free",
+                       "Labelled vegan on the pack, and no peanuts or tree nuts declared or named in the ingredients, name or "
+                       "category tags. Allergen data is incomplete, so check the label."),
+    "lunchbox": ("Lunchbox friendly",
+                 "No peanuts or tree nuts (the same check as Vegan & nut-free), health grade A or B, and a pack serving of 50 g or less."),
+}
+# Healthier swaps: nutrients where less is better and where more is better, and the smallest change worth saying.
+SWAP_LESS = [("sugars", "sugar", "g"), ("saturated_fat", "saturated fat", "g"), ("salt", "salt", "g"), ("energy_kcal", "calories", "kcal")]
+SWAP_MORE = [("fiber", "fibre", "g"), ("proteins", "protein", "g")]
+SWAP_MIN_CHANGE = 0.10  # 10 % of the original value
+SWAP_LABELS = {k: label for k, label, _ in SWAP_LESS + SWAP_MORE}
 WORKOUT = re.compile(r"workout|gym|exercise|run|training|sport|lift|cardio|swim|cycling|hike|yoga")
 FOCUS = re.compile(r"study|work|exam|focus|office|meeting|coding|reading")
 
@@ -136,53 +174,24 @@ def display_category(df: pd.DataFrame) -> pd.Series:
       1. a fruit puree, compote or apple sauce is fruit;
       2. a product in a sweet group whose name or tags say savoury, with no sweet word, is crisps & savoury;
       3. sweets or cookies filed in a savoury group go to sweets or biscuits;
-      4. otherwise the OFF sub-group decides."""
+      4. otherwise the OFF sub-group decides;
+      5. a product tagged only "en:snacks" (no sub-group) is placed by its name, SNACK_ONLY_RULES in order
+         (chocolate, sweets, biscuits, fruit, crisps, nuts), unless it is a bar, a meat snack or a drink; crisps
+         with a sweet word (caramel corn) are sweets."""
     name, tags = df["name"].str.lower(), df["categories"]
     out = df["subgroup"].map(SUBGROUP_CATEGORY).fillna("")
+    snack_only = tags.str.strip(",").eq("en:snacks") & out.eq("") & ~name.str.contains(SNACK_ONLY_SKIP)
+    for cat, rx in reversed(SNACK_ONLY_RULES):  # reversed so the first rule in the list wins
+        out = out.mask(snack_only & name.str.contains(rx), cat)
+    out = out.mask(snack_only & out.eq("crisps") & name.str.contains(SWEET_NAME + r"|\bcaramel\w*|cracker jack"), "sweets")  # caramel corn
     sweet_group = out.isin(["biscuits", "sweets", "pastries"])
-    savoury = sweet_group & (name.str.contains(SAVOURY_NAME) | tags.str.contains(SAVOURY_TAGS)) & ~name.str.contains(SWEET_NAME)
+    savoury = sweet_group & ~snack_only & (name.str.contains(SAVOURY_NAME) | tags.str.contains(SAVOURY_TAGS)) & ~name.str.contains(SWEET_NAME)
     out = out.mask(savoury, "crisps")
     in_savoury = out.eq("crisps") & ~savoury
     out = out.mask(in_savoury & name.str.contains(BISCUITS_IN_SAVOURY), "biscuits")
     out = out.mask(in_savoury & name.str.contains(SWEETS_IN_SAVOURY), "sweets")
     fruit = (name.str.contains(FRUIT_NAME) | tags.str.contains(FRUIT_TAGS)) & ~name.str.contains(r"\bchoc|cocoa|yogh?urt|muffins?\b|cakes?\b|cookies?\b|bars?\b|breads?\b|loaf")
     return out.mask(fruit, "dried-fruit")
-
-
-class TextIndex:
-    """Which rows contain a substring, answered from a word index instead of scanning every row's text.
-
-    Each row's text is split into maximal runs of word characters. A substring made only of word characters
-    occurs in a text exactly when it occurs inside one of its words, so those answers come straight from the
-    index. A substring with spaces or punctuation ("palm oil", "ei-") first narrows to rows that have each of its
-    pieces in the right place in a word, then checks those few rows' text. Answers equal str.contains(word)."""
-
-    def __init__(self, texts: pd.Series):
-        vec = CountVectorizer(token_pattern=r"\w+", lowercase=False, binary=True, dtype=np.uint8)
-        self.X = vec.fit_transform(texts).tocsc()
-        self.vocab = pd.Series(vec.get_feature_names_out())
-        self.texts = texts.to_numpy()
-
-    @lru_cache(maxsize=512)
-    def _rows(self, piece: str, start: bool, end: bool) -> np.ndarray:
-        v = self.vocab
-        hit = (v == piece) if start and end else v.str.startswith(piece) if start else v.str.endswith(piece) if end \
-            else v.str.contains(piece, regex=False)
-        return np.asarray(self.X[:, np.flatnonzero(hit.to_numpy())].sum(axis=1)).ravel() > 0
-
-    def contains(self, word: str) -> np.ndarray:
-        pieces = list(re.finditer(r"\w+", word))
-        if not pieces:  # punctuation only: nothing to look up
-            return np.array([word in t for t in self.texts])
-        rows = np.ones(len(self.texts), dtype=bool)
-        for m in pieces:
-            # A piece followed by more of the word must end its text word; one preceded by more must start it.
-            rows &= self._rows(m.group(), m.start() > 0, m.end() < len(word))
-        if len(pieces) == 1 and pieces[0].group() == word:
-            return rows
-        idx = np.flatnonzero(rows)
-        rows[idx] = [word in t for t in self.texts[idx]]
-        return rows
 
 
 def allergen_tags(allergies: list[str]) -> tuple[set[str], list[str]]:
@@ -228,6 +237,40 @@ def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
     return found
 
 
+def _num(v, unit: str) -> str:
+    return str(int(round(v))) if unit == "kcal" else f"{v:.1f}".rstrip("0").rstrip(".") if v < 10 else str(int(round(v)))
+
+
+def swap_why(this: dict, this_grade: str, swap: dict, swap_grade: str) -> dict:
+    """Why `swap` is a healthier pick than `this`, from their own per-100 g values: the two grades, then at most
+    the 2 biggest differences of 10 % or more (less sugar, saturated fat, salt, calories; more fibre, protein).
+    A value missing on either side is named in `missing`, never guessed."""
+    facts, missing = [], []
+    for key, label, unit in SWAP_LESS + SWAP_MORE:
+        x, y = this.get(key), swap.get(key)
+        if x is None or y is None or pd.isna(x) or pd.isna(y):
+            missing.append({"nutrient": key, "label": label, "on": "both" if x is None and y is None else "this" if x is None else "swap"})
+            continue
+        less = (key, label, unit) in SWAP_LESS
+        better = (x - y) if less else (y - x)
+        if better <= 0 or (x > 0 and better / x < SWAP_MIN_CHANGE):
+            continue
+        if less and y == 0:
+            change, short = 100, f"no {label}"
+        elif x > 0:
+            change = round(100 * better / x)
+            short = f"{change}% {('fewer' if unit == 'kcal' else 'less') if less else 'more'} {label}"
+        else:  # nothing at all on this side: a percentage would be meaningless
+            change = 100
+            short = f"{_num(y, unit)} {unit} {label} instead of none"
+        facts.append({"nutrient": key, "label": label, "unit": unit, "this": round(float(x), 2), "swap": round(float(y), 2),
+                      "change": change, "text": short})
+    facts = sorted(facts, key=lambda f: -f["change"])[:2]
+    text = f"Grade {swap_grade} vs {this_grade}"
+    text += f", {' and '.join(f['text'] for f in facts)} per 100 g" if facts else ". No single nutrient differs by 10% or more per 100 g"
+    return {"grade": swap_grade, "vs_grade": this_grade, "facts": facts, "missing": missing, "text": text}
+
+
 def preference(df: pd.DataFrame, goals, activity: str = "", mood: str = "", time_of_day: str | None = None) -> pd.Series:
     """Preference in [0, 1] from rules (activity, goals, mood, time of day); ranking adds it to the model's score."""
     pref = pd.Series(0.0, index=df.index)
@@ -263,8 +306,11 @@ class Catalogue:
             & df["name"].map(str.isascii) & ~df["name"].str.lower().str.contains(FOREIGN_NAME_WORDS)
         self.df = df.set_index("code", drop=False)  # every barcode, for lookup and search
         # Suggestions come from one row per product, in the snack groups only: the bare en:snacks tag also
-        # covers flour, tofu and tinned vegetables. Supplements and near-zero-energy items are dropped too.
-        snack = (df["group"].isin(SUGGESTION_GROUPS) | df["subgroup"].isin(SUGGESTION_SUBGROUPS)) & (df["energy_kcal"] >= 40) \
+        # covers flour, tofu and tinned vegetables, so those rows need a name that says what they are.
+        # Supplements and near-zero-energy items are dropped too.
+        # Products tagged only en:snacks join when their name gives them a category (display_category, rule 5).
+        snack_only = df["subgroup"].eq("unknown") & df["categories"].str.strip(",").eq("en:snacks") & df["category"].ne("")
+        snack = (df["group"].isin(SUGGESTION_GROUPS) | df["subgroup"].isin(SUGGESTION_SUBGROUPS) | snack_only) & (df["energy_kcal"] >= 40) \
             & ~df["categories"].str.contains(NOT_SNACK_CATEGORIES)
         self.distinct = self.df[~self.df["duplicate"] & snack.to_numpy()]
         self.distinct = self.distinct.assign(lname=self.distinct["name"].str.lower())
@@ -296,8 +342,19 @@ class Catalogue:
         ok_name = (d["name"].str.len() >= 4) & ~d["name"].str.contains(NOT_SNACK_NAMES)
         self.pickable = ok_name.to_numpy()
         self.browse = d[ok_name & d["english"]]
+        self.matcher = Matcher(self.browse["lname"], self.browse["brand"], self.browse["ingredients"])
+        self.browse = self.browse.assign(bpos=np.arange(len(self.browse)))  # row number in the matcher's indexes
+        nut_free = self.allowed([], ["Peanuts", "Tree nuts"])
+        serving_kcal = (d["serving_g"] * d["energy_kcal"] / 100).to_numpy(dtype=float)
+        with np.errstate(invalid="ignore"):
+            self.collections = {  # per row of self.distinct
+                "high-protein-a": ((4 * d["proteins"] >= 0.2 * d["energy_kcal"]) & d["predicted_grade"].eq("A")).to_numpy(),
+                "under-100-kcal": serving_kcal < 100,
+                "vegan-nut-free": d["vegan_label"].to_numpy(dtype=bool) & nut_free,
+                "lunchbox": nut_free & d["predicted_grade"].isin(["A", "B"]).to_numpy() & (d["serving_g"] <= 50).to_numpy(),
+            }
         self.num = d[["pos", "health_score", "proteins", "energy_kcal", "sugars", "fiber", "salt"]]
-        self.craving_cols = d[["pos", "health_score", "proteins", "energy_kcal", "sugars", "fiber", "salt", "tags", "group", "name"]]
+        self.craving_cols = d[["pos", "health_score", "proteins", "energy_kcal", "sugars", "fiber", "salt", "tags", "category", "name"]]
 
     # ---------- lookup ----------
     def get(self, code: str) -> pd.Series | None:
@@ -402,9 +459,9 @@ class Catalogue:
         df = (self.craving_cols if patterns or free_words else self.num)[ok]
         if patterns or free_words:
             narrowed = df[df["tags"].str.contains("|".join(patterns + free_words))]
-            groups = {g for w, g in CRAVING_GROUPS.items() if w in c}
-            if len(groups) == 1:
-                narrowed = narrowed[narrowed["group"] == groups.pop()]
+            sides = {g for w, g in CRAVING_SIDES.items() if w in c}
+            if len(sides) == 1:
+                narrowed = narrowed[narrowed["category"].isin(SIDE_CATEGORIES[sides.pop()])]
             for w, keep in CRAVING_NUTRIENTS.items():
                 if w in c:
                     narrowed = narrowed[keep(narrowed)]
@@ -449,32 +506,72 @@ class Catalogue:
         return pool.iloc[np.sort(chosen)]
 
     def discover(self, *, q: str = "", category: str = "", diets=(), allergies=(), sort: str = "best",
-                 seed: int | None = None, taste: Taste | None = None) -> pd.DataFrame:
-        """Browse English-named snack products: search words, one category, profile filters, one sort order.
-        sort="shuffle" orders randomly by seed (daily picks); "for_you" adds the person's taste to the health score
-        and leaves out what they marked "not for me"; every other order breaks ties by health score."""
+                 seed: int | None = None, taste: Taste | None = None, collection: str = "", diversity: bool = True,
+                 query: Query | None = None) -> pd.DataFrame:
+        """Browse English-named snack products: search words, one category or collection, profile filters, one sort.
+        sort="shuffle" orders randomly by seed (daily picks); "for_you" adds the person's taste to the health score,
+        leaves out what they marked "not for me" and spreads out the first pages (see spread); "relevance" blends
+        how well the search words match with the grade; every other order breaks ties by health score.
+        What the search understood (typo fixes, synonyms, words left out) is in the result's attrs["search"]."""
+        from app.search import parse
+        query = query or parse(q)
         df = self.browse
         if category in CATEGORIES:
             df = df[df["category"] == category]
-        for t in q.lower().split():
-            df = df[df["search"].str.contains(t, regex=False)]
-        df = df[self.allowed(list(diets), list(allergies))[df["pos"].to_numpy()]]
+        if collection in self.collections:
+            df = df[self.collections[collection][df["pos"].to_numpy()]]
+        match, notes = self.matcher.match(query.terms)
+        if query.terms:
+            m = match[df["bpos"].to_numpy()]
+            df = df[m > 0].assign(match=m[m > 0])
+        df = df[self.allowed(list(dict.fromkeys([*diets, *query.diets])), [*allergies, *query.without])[df["pos"].to_numpy()]]
         df = df.drop_duplicates(subset="lname")
+        notes = {**notes, "terms": query.terms, "without": query.without, "diets": query.diets}
         if sort == "shuffle":
-            return df.sample(frac=1, random_state=seed or 0)
-        if sort == "for_you" and taste:
+            out = df.sample(frac=1, random_state=seed or 0)
+        elif sort == "for_you" and taste:
             df = df[~df["code"].isin(taste.dismissed)]
             score = 0.7 * df["health_score"] / 100 + Taste.bonus(self.taste_raw(taste, df["pos"].to_numpy()))
-            return df.assign(for_you=score).sort_values(["for_you", "health_score"], ascending=False, kind="stable")
-        col, asc = SORTS.get(sort, SORTS["best"])
-        return df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
+            out = df.assign(for_you=score).sort_values(["for_you", "health_score"], ascending=False, kind="stable")
+            out = self.spread(out, "for_you") if diversity else out
+        elif sort == "relevance" and query.terms:
+            score = relevance(df["match"].to_numpy(), df["health_score"].to_numpy())
+            out = df.assign(relevance=score, nlen=df["name"].str.len()).sort_values(
+                ["relevance", "nlen"], ascending=[False, True], kind="stable").drop(columns="nlen")
+        else:
+            col, asc = SORTS.get(sort, SORTS["best"])
+            out = df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
+        out.attrs["search"] = notes
+        return out
 
-    def similar(self, row: pd.Series, pool: pd.DataFrame) -> pd.DataFrame:
-        """Same sub-group, ranked by `match`: 10 per shared name word ("popcorn") plus 1 per shared specific
+    @staticmethod
+    def spread(df: pd.DataFrame, score: str, n: int = SPREAD_ROWS, window: int = SPREAD_WINDOW) -> pd.DataFrame:
+        """Reorder the first n rows so that neighbours differ, MMR-style like picks but deterministic (pages stay put):
+        each next row is the best one by 4 x log(score) minus the brand, shared-name-word and same-snack penalties
+        against the `window` rows placed just before it. Rows after the first n keep their order."""
+        head = df.iloc[:n]
+        if len(head) < 3:
+            return df
+        base = 4 * np.log(head[score].clip(lower=1e-9).to_numpy(dtype=float))
+        ws = [frozenset(taste_mod.words(nm)) for nm in head["name"]]  # brand words kept: brand "ALMONDS" must not hide "Almonds"
+        brand = head["brand"].map(taste_mod.brand_key).to_numpy() if "brand" in head else np.full(len(head), "")
+        same_brand = (brand[:, None] == brand[None, :]) & (brand != "")[:, None]
+        shared = np.array([[len(a & b) for b in ws] for a in ws], dtype=float)
+        same = np.array([[bool(a) and a == b for b in ws] for a in ws])
+        pen = BRAND_PENALTY * same_brand + WORD_PENALTY * shared + SAME_SNACK_PENALTY * same
+        left, order = list(range(len(head))), []
+        for _ in range(len(head)):
+            recent = order[-window:]
+            key = base[left] - (pen[np.ix_(left, recent)].sum(axis=1) if recent else 0)
+            order.append(left.pop(int(np.argmax(key))))
+        return pd.concat([head.iloc[order], df.iloc[n:]])
+
+    def similar(self, row: pd.Series, pool: pd.DataFrame, by: str = "subgroup") -> pd.DataFrame:
+        """Same sub-group (or `by` column), ranked by `match`: 10 per shared name word ("popcorn") plus 1 per shared specific
         category tag ("en:hazelnut-spreads"). Without any shared word or tag, the whole sub-group (match 0).
         Products with an unknown sub-group only get matches."""
-        known = row["subgroup"] not in ("", "unknown")
-        same = pool[pool["subgroup"] == row["subgroup"]] if known else pool
+        known = row[by] not in ("", "unknown")
+        same = pool[pool[by] == row[by]] if known else pool
         words = [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", row["name"].lower())) if w not in GENERIC_NAME_WORDS]
         brand = set(re.findall(r"[a-z]+", row["brand"].lower()))
         words = [w for w in words if w not in brand] or words  # "Long Grove ... Peanut Butter Melts": match on what it is
@@ -509,6 +606,24 @@ class Catalogue:
         scale = self.df[NUTRIENTS].std().replace(0, 1)
         d = ((same[NUTRIENTS].fillna(0) - row[NUTRIENTS].fillna(0).astype(float)) / scale).pow(2).sum(axis=1)
         return (same.assign(dist=d).sort_values(["english", "match", "dist"], ascending=[False, False, True])
+                .drop_duplicates(subset="lname").head(limit))
+
+    def swaps(self, row: pd.Series, diets, allergies, limit: int = 3) -> pd.DataFrame:
+        """Healthier swaps: English-named snacks in the same Discover category with a strictly better grade that pass
+        the person's diet and avoid list; the closest kind first (shared name words and tags, see similar), then the
+        closest nutrition per 100 g. Empty when the snack has no category or already has the best grade."""
+        cat = row.get("category") or ""
+        if not cat:
+            return self.browse.iloc[:0]
+        b = self.browse
+        pool = b[(b["category"] == cat) & (b["predicted_grade"] < row["predicted_grade"]) & (b["lname"] != row["name"].lower())]
+        pool = pool[self.constraint_mask(pool, diets, allergies)]
+        if pool.empty:
+            return pool
+        same = self.similar(row, pool, by="category")
+        scale = self.df[NUTRIENTS].std().replace(0, 1)
+        dist = ((same[NUTRIENTS].fillna(0) - row[NUTRIENTS].fillna(0).astype(float)) / scale).pow(2).sum(axis=1)
+        return (same.assign(dist=dist).sort_values(["match", "dist"], ascending=[False, True], kind="stable")
                 .drop_duplicates(subset="lname").head(limit))
 
     # ---------- pantry ----------
