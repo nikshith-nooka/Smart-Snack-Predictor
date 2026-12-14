@@ -11,8 +11,9 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from app.catalogue import CRAVING_NUTRIENTS, CRAVINGS, NUTRIENTS, Catalogue, allergen_tags, allergy_conflicts, preference
+from app.catalogue import CRAVING_NUTRIENTS, CRAVINGS, NUTRIENTS, Catalogue, allergen_tags, allergy_conflicts, preference, swap_why
 from app.models import NutriScoreModel, reason_text
+from app.search import Matcher, Query, parse, relevance
 from app.taste import Taste
 
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
@@ -50,6 +51,40 @@ DESCRIPTORS = (r"\b(?:chopped|diced|sliced|minced|fresh|frozen|canned|drained|ri
                r"lightly|finely|thinly|coarsely|cut|into|halved|quartered|optional|divided|ripe|packed|softened|melted|"
                r"beaten|thawed|crushed|ground|dried|prepared|mixed|assorted|about|or|and|a|an|the|to|taste|for|serving|"
                r"each|vanilla|unsweetened|sweetened|natural|organic|light|creamy|crunchy|smooth|old-fashioned|quick|rolled)\b")
+
+
+# "Seasonal homemade": produce typically in season in the US, by season, from the USDA SNAP-Ed Seasonal Produce
+# Guide. Produce listed in all four seasons (apples, bananas, carrots, celery, lemons...) is left out, so the
+# collection changes with the season. Words are matched against each recipe's core ingredients (spices excluded).
+SEASONS = {
+    "winter": ("December to February", ["avocado", "beet", "brussels sprout", "cabbage", "collard green", "grapefruit", "kale",
+                                        "kiwi", "leek", "orange", "parsnip", "pear", "pineapple", "potato", "pumpkin", "rutabaga",
+                                        "sweet potato", "turnip", "winter squash"]),
+    "spring": ("March to May", ["apricot", "asparagus", "avocado", "broccoli", "cabbage", "collard green", "garlic", "kale", "kiwi",
+                                "lettuce", "lime", "mushroom", "onion", "pea", "pineapple", "radish", "rhubarb", "spinach",
+                                "strawberry", "swiss chard", "turnip"]),
+    "summer": ("June to August", ["apricot", "avocado", "beet", "bell pepper", "blackberry", "blueberry", "cantaloupe", "cherry",
+                                  "corn", "cucumber", "eggplant", "garlic", "green bean", "honeydew", "lima bean", "lime", "mango",
+                                  "okra", "peach", "plum", "raspberry", "strawberry", "summer squash", "tomatillo", "tomato",
+                                  "watermelon", "zucchini"]),
+    "autumn": ("September to November", ["beet", "bell pepper", "broccoli", "brussels sprout", "cabbage", "cauliflower",
+                                         "collard green", "cranberry", "garlic", "ginger", "grape", "green bean", "kale", "kiwi",
+                                         "lettuce", "lime", "mango", "mushroom", "onion", "parsnip", "pear", "pea", "pineapple",
+                                         "potato", "pumpkin", "radish", "raspberry", "rutabaga", "spinach", "sweet potato",
+                                         "swiss chard", "turnip", "winter squash"]),
+}
+SEASON_OF_MONTH = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
+                   6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
+
+
+def seasonal_collection(month: int) -> tuple[str, str, list[str]]:
+    """(season, rule shown in the app, produce words) for a month (1-12)."""
+    season = SEASON_OF_MONTH[month]
+    months, produce = SEASONS[season]
+    rule = (f"Homemade recipes that use at least one fruit or vegetable typically in season in the US in {season} "
+            f"({months}): {', '.join(produce)}. Based on the USDA SNAP-Ed Seasonal Produce Guide; produce sold all year "
+            "(apples, bananas, carrots, celery, lemons) is not counted.")
+    return season, rule, produce
 
 
 def norm(s: str) -> str:
@@ -96,6 +131,8 @@ class Kitchen:
         df["gluten_free"] = ~df["allergens"].str.contains("en:gluten")
         df["cores"] = df["ingredients"].map(lambda xs: [core_ingredient(x) for x in xs])
         self.recipes = self.grade(df).set_index("id", drop=False)
+        home = self.recipes[self.recipes["kind"] == "recipe"]
+        self.matcher = Matcher(home["name"], None, home["ingredients_text"])  # rows in the same order as discover's
 
         foods = pd.concat([pd.read_parquet(processed / "dishes.parquet").assign(source="USDA FoodData Central (FNDDS)"),
                            cat.foods.drop(columns=["lname"], errors="ignore").assign(source="USDA FoodData Central (SR Legacy)")],
@@ -230,28 +267,61 @@ class Kitchen:
         rest = df[~df.index.isin(first.index)].sort_values("rank", ascending=False).head(max(limit * 6, 12))
         if len(first) >= limit or rest.empty:
             return first.head(limit)
-        w = rest["rank"].to_numpy() ** 4
+        # Same odds as picks (rank^4) and the same diversity: a second recipe sharing a name word ("apple") needs a clearly better rank.
         k = min(limit - len(first), len(rest))
-        idx = np.random.default_rng(seed).choice(len(rest), size=k, replace=False, p=w / w.sum())
-        return pd.concat([first, rest.iloc[np.sort(idx)]])
+        chosen = Catalogue.diverse(rest.assign(brand="", category=""), k, seed)
+        return pd.concat([first, rest.loc[chosen.index]])
 
     def discover(self, *, q: str = "", diets=(), allergies=(), sort: str = "best", seed: int | None = None,
-                 taste: Taste | None = None) -> pd.DataFrame:
-        """Browse the recipe base with the same search, filters and sort orders as the catalogue."""
+                 taste: Taste | None = None, collection: str = "", month: int | None = None, diversity: bool = True,
+                 query: Query | None = None) -> pd.DataFrame:
+        """Browse the recipe base with the same search, filters and sort orders as the catalogue (Catalogue.discover).
+        collection="seasonal" keeps recipes using produce in season in `month` (seasonal_collection)."""
         from app.catalogue import SORTS
+        query = query or parse(q)
         df = self.recipes[self.recipes["kind"] == "recipe"]
-        df = df[self.allowed(df, list(diets), list(allergies))]
-        for t in q.lower().split():
-            df = df[(df["name"].str.lower() + " " + df["ingredients_text"]).str.contains(t, regex=False)]
+        match, notes = self.matcher.match(query.terms)
+        df = df.assign(match=match)
+        if query.terms:
+            df = df[df["match"] > 0]
+        if collection == "seasonal" and month:
+            df = df[self.in_season(df, seasonal_collection(month)[2])]
+        df = df[self.allowed(df, list(dict.fromkeys([*diets, *query.diets])), [*allergies, *query.without])]
+        notes = {**notes, "terms": query.terms, "without": query.without, "diets": query.diets}
         if sort == "shuffle":
-            return df.sample(frac=1, random_state=seed or 0)
-        if sort == "for_you" and taste:
+            out = df.sample(frac=1, random_state=seed or 0)
+        elif sort == "for_you" and taste:
             df = df[~df["id"].isin(taste.dismissed)]
             bonus = Taste.bonus(np.array([taste.raw(n, "", "homemade") for n in df["name"]]))
-            return df.assign(for_you=0.7 * df["health_score"] / 100 + bonus).sort_values(["for_you", "health_score"], ascending=False)
-        col, asc = SORTS.get(sort, SORTS["best"])
-        col = "health_score" if col == "listings" else col  # recipes are not sold
-        return df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
+            out = df.assign(for_you=0.7 * df["health_score"] / 100 + bonus).sort_values(["for_you", "health_score"], ascending=False)
+            out = Catalogue.spread(out, "for_you") if diversity else out
+        elif sort == "relevance" and query.terms:
+            out = df.assign(relevance=relevance(df["match"].to_numpy(), df["health_score"].to_numpy())).sort_values(
+                ["relevance", "health_score"], ascending=False, kind="stable")
+        else:
+            col, asc = SORTS.get(sort, SORTS["best"])
+            col = "health_score" if col == "listings" else col  # recipes are not sold
+            out = df.dropna(subset=[col]).sort_values([col, "health_score"], ascending=[asc, False], kind="stable")
+        out.attrs["search"] = notes
+        return out
+
+    @staticmethod
+    def in_season(df: pd.DataFrame, produce: list[str]) -> pd.Series:
+        """Recipes with a core ingredient (spices and staples aside) naming one of these fruits or vegetables."""
+        rx = re.compile(r"\b(?:" + "|".join(re.escape(norm(p)) for p in produce) + r")\b")
+        return df.apply(lambda r: any(rx.search(core) for line, core in zip(r["ingredients"], r["cores"])
+                                      if not STAPLES.search(line)), axis=1).astype(bool) if len(df) else pd.Series(dtype=bool)
+
+    def swaps(self, row, grade: str, diets, allergies, exclude: str = "", limit: int = 3) -> pd.DataFrame:
+        """Healthier homemade swaps for a recipe, estimate or USDA food: recipes with a strictly better grade that pass
+        the person's diet and avoid list and are close in name (TF-IDF similarity above 0.1)."""
+        df = self.recipes[(self.recipes["kind"] == "recipe") & (self.recipes["id"] != exclude) & (self.recipes["predicted_grade"] < grade)]
+        df = df[self.allowed(df, diets, allergies)]
+        if df.empty:
+            return df
+        sims = (self.X["recipe"][[self.recipes.index.get_loc(i) for i in df.index]] @ self.vec.transform([norm(row["name"])]).T).toarray().ravel()
+        df = df.assign(sim=sims)
+        return df[df["sim"] > 0.1].sort_values(["sim", "health_score"], ascending=False).head(limit)
 
     def related(self, name: str, score: int, healthier: bool, diets, allergies, exclude: str = "", limit: int = 3) -> pd.DataFrame:
         """Recipes close in name: better-graded ones as alternatives, at-least-as-good ones as variations."""
@@ -264,6 +334,11 @@ class Kitchen:
         df = df.assign(sim=sims)
         df = df[df["sim"] > 0.1] if (df["sim"] > 0.1).any() else df.iloc[:0]
         return df.sort_values(["sim", "health_score"], ascending=False).head(limit)
+
+    def swap_cards(self, row, grade: str, diets, allergies) -> list[dict]:
+        mine = self.nutrients(row)
+        return [{**self.summary(r, "recipe"), "why": swap_why(mine, grade, self.nutrients(r), r["predicted_grade"])}
+                for _, r in self.swaps(row, grade, diets, allergies, exclude=row["id"]).iterrows()]
 
     # ---------- output ----------
     def nutrients(self, row) -> dict:
@@ -307,6 +382,7 @@ class Kitchen:
                "allergens_declared": [t.split(":", 1)[1].replace("-", " ") for t in allergens.split(",") if t],
                "allergy_conflicts": allergy_conflicts(conflict_row, allergies),
                "alternatives": [] if healthy else rel_cards, "variations": rel_cards if healthy else [],
+               "swaps": self.swap_cards(row, c["predicted_grade"], diets, allergies),
                "source": source}
         if kind == "recipe":
             out.update(servings=row["servings"], serving_size=row["serving_size"],
