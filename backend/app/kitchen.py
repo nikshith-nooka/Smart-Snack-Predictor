@@ -258,16 +258,19 @@ class Kitchen:
     def nutrients(self, row) -> dict:
         return {n: None if pd.isna(row[n]) else round(float(row[n]), 2) for n in NUTRIENTS}
 
-    def card(self, row, kind: str) -> dict:
-        nut = self.nutrients(row)
-        pred = self.model.predict(nut)
-        out = {"code": None, "id": row["id"], "kind": kind, "name": row["name"], "brand": "", "nutrients": nut,
-               "serving_g": None, "predicted_grade": pred["grade"], "health_score": pred["score"], "official_grade": None,
-               "image_url": f"/api/photos/{row['photo']}" if kind == "recipe" and isinstance(row.get("photo"), str) else None,
-               "prediction": pred, "reason": reason_text(pred)}
-        if kind == "recipe":
-            out["serving_g"] = float(row["serving_g"])
+    def summary(self, row, kind: str) -> dict:
+        """Card fields from the stored grade, without the per-item explanation (for long lists)."""
+        out = {"code": None, "id": row["id"], "kind": kind, "name": row["name"], "brand": "", "nutrients": self.nutrients(row),
+               "serving_g": float(row["serving_g"]) if kind == "recipe" else None,
+               "predicted_grade": row.get("predicted_grade"),
+               "health_score": None if pd.isna(row.get("health_score")) else int(row["health_score"]), "official_grade": None,
+               "image_url": f"/api/photos/{row['photo']}" if kind == "recipe" and isinstance(row.get("photo"), str) else None}
         return out
+
+    def card(self, row, kind: str) -> dict:
+        out = self.summary(row, kind)
+        pred = self.model.predict(out["nutrients"])
+        return {**out, "predicted_grade": pred["grade"], "health_score": pred["score"], "prediction": pred, "reason": reason_text(pred)}
 
     def detail(self, row, kind: str, diets: list[str], allergies: list[str]) -> dict:
         c = self.card(row, kind)
