@@ -1,6 +1,7 @@
 """Smart Snack Predictor API. Run: uvicorn app.main:app  (from backend/)"""
 import io
 import os
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,10 +16,12 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from app.catalogue import CATEGORIES, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts, ingredients_incomplete
+from app.catalogue import CATEGORIES, CATEGORY_LABELS, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts, ingredients_incomplete
 from app.kitchen import RECIPES, Kitchen, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
-from app.schemas import Allergy, CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest
+from app.schemas import (Allergy, CompareRequest, Diet, MoodRequest, PantryRequest, PredictRequest, Profile, RecommendRequest,
+                         SnackId, TasteSignals)
+from app.taste import Signal, Taste
 from app.vision import SNACKS, PhotoRecognizer
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -36,6 +39,8 @@ async def lifespan(_: FastAPI):
     model = NutriScoreModel()
     cat = Catalogue(model, data)
     state.update(model=model, mood=MoodModel(), cat=cat, kitchen=Kitchen(model, cat, processed=data))
+    if os.environ.get("SNACK_WARM_VISION") == "1":  # load the photo recogniser in the background, not on the first scan
+        threading.Thread(target=warm_recogniser, daemon=True).start()
     yield
     state.clear()
 
@@ -47,11 +52,38 @@ if (RECIPES / "photos").exists():
     app.mount("/api/photos", StaticFiles(directory=RECIPES / "photos"), name="photos")
 
 
+VISION_LOCK = threading.Lock()
+
+
 def recogniser() -> PhotoRecognizer | None:
-    """Loaded on first use (a few seconds); None when the weights have not been downloaded."""
-    if "vision" not in state:
-        state["vision"] = PhotoRecognizer() if PhotoRecognizer.available() else None
-    return state["vision"]
+    """Loaded on first use (a few seconds) or at startup with SNACK_WARM_VISION=1; None without the weights."""
+    with VISION_LOCK:  # a scan arriving during the background warm-up waits for it instead of loading twice
+        if "vision" not in state:
+            state["vision"] = PhotoRecognizer() if PhotoRecognizer.available() else None
+        return state["vision"]
+
+
+def warm_recogniser():
+    rec = recogniser()
+    if rec is not None:
+        rec.predict(Image.new("RGB", (224, 224), "white"))  # first inference is slower than the rest
+
+
+def taste_of(t: TasteSignals) -> Taste:
+    """Snack ids from the browser -> signals with the name, brand and category we know for each. Unknown ids are skipped."""
+    cat: Catalogue = state["cat"]
+    k: Kitchen = state["kitchen"]
+    out = []
+    for kind in ("saved", "logged", "viewed", "dismissed"):
+        for sid in getattr(t, kind):
+            if sid in k.recipes.index:
+                r = k.recipes.loc[sid]
+                out.append(Signal(kind, sid, r["name"], "", "homemade"))
+            elif sid in k.foods.index:
+                out.append(Signal(kind, sid, k.foods.loc[sid, "name"]))
+            elif (r := cat.get(sid)) is not None:
+                out.append(Signal(kind, sid, r["name"], r["brand"], r["category"]))
+    return Taste(out)
 
 
 def nutrients_of(row: pd.Series) -> dict:
@@ -65,7 +97,7 @@ def summary(row: pd.Series) -> dict:
         "code": row["code"], "name": row["name"], "brand": row["brand"],
         # Served through /api/product-photo so the browser never calls Open Food Facts itself.
         "image_url": f"/api/product-photo/{row['code']}" if str(row["image_url"]).startswith(PHOTO_HOST) else None,
-        "subgroup": row["subgroup"], "nutrients": nutrients_of(row),
+        "subgroup": row["subgroup"], "category": row["category"] or None, "nutrients": nutrients_of(row),
         "serving_g": None if pd.isna(row["serving_g"]) else float(row["serving_g"]),
         "predicted_grade": row["predicted_grade"], "health_score": int(row["health_score"]),
         "official_grade": grade.upper() if isinstance(grade, str) else None,
@@ -134,20 +166,34 @@ def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([
 
 @app.get("/api/discover")
 def discover(q: str = Query("", max_length=80), category: str = Query("", max_length=20),
-             sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle)$"),
+             sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle|for_you)$"),
              diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40),
-             limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0)):
-    """Browse snacks: packaged products by category, or homemade recipes (category=homemade)."""
+             limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0),
+             saved: list[SnackId] = Query([], max_length=50), logged: list[SnackId] = Query([], max_length=50),
+             viewed: list[SnackId] = Query([], max_length=50), dismissed: list[SnackId] = Query([], max_length=50)):
+    """Browse snacks: packaged products by category, or homemade recipes (category=homemade).
+    sort=for_you also takes the person's taste signals (saved, logged, viewed, dismissed snack ids)."""
     if category and category != "homemade" and category not in CATEGORIES:
         raise HTTPException(422, "Unknown category")
     k: Kitchen = state["kitchen"]
+    taste = taste_of(TasteSignals(saved=saved, logged=logged, viewed=viewed, dismissed=dismissed)) if sort == "for_you" else None
     if category == "homemade":
-        df = k.discover(q=q, diets=diet, allergies=allergy, sort=sort, seed=seed)
-        items = [k.summary(r, "recipe") for _, r in df.iloc[offset:offset + limit].iterrows()]
+        df = k.discover(q=q, diets=diet, allergies=allergy, sort=sort, seed=seed, taste=taste)
+        page = df.iloc[offset:offset + limit]
+        items = [{**k.summary(r, "recipe"), "personal_reason": taste.reason(r["name"], "", "homemade", CATEGORY_LABELS) if taste else None}
+                 for _, r in page.iterrows()]
     else:
-        df = state["cat"].discover(q=q, category=category, diets=diet, allergies=allergy, sort=sort, seed=seed)
-        items = [{**summary(r), "kind": "product", "listings": int(r["listings"])} for _, r in df.iloc[offset:offset + limit].iterrows()]
+        cat: Catalogue = state["cat"]
+        df = cat.discover(q=q, category=category, diets=diet, allergies=allergy, sort=sort, seed=seed, taste=taste)
+        items = [{**summary(r), "kind": "product", "listings": int(r["listings"]), "personal_reason": cat.reason(r, taste)}
+                 for _, r in df.iloc[offset:offset + limit].iterrows()]
     return {"items": items, "total": len(df), "categories": ["homemade", *CATEGORIES], "sorts": [*SORTS, "shuffle"]}
+
+
+@app.post("/api/taste")
+def taste_summary(t: TasteSignals):
+    """What the app has learned from these signals: liked categories, brands and words, and what to show less of."""
+    return taste_of(t).summary(CATEGORY_LABELS)
 
 
 @app.get("/api/product-photo/{code}")
@@ -198,36 +244,43 @@ def compare(req: CompareRequest):
     return {"items": out, "best_index": best}
 
 
-def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=5, seed=0) -> list[dict]:
+def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=5, seed=0, taste: Taste | None = None) -> list[dict]:
     """Homemade ideas (pantry recipes first) and catalogue products, like the original 5 mixed ideas.
     Up to 2 of 5 are recipes (more only when the pantry covers them); for a single pick, a pantry recipe
-    wins, otherwise it alternates between a recipe and a product by seed."""
+    wins, otherwise it alternates between a recipe and a product by seed. With a taste, each item says
+    which of the person's own signals lifted it, if any did."""
     cat: Catalogue = state["cat"]
     k: Kitchen = state["kitchen"]
     home = k.suggest(diets=p.dietaryPreferences, allergies=p.avoid, goals=p.goals, pantry=p.pantryItems,
-                     craving=craving, activity=activity, mood=mood, time_of_day=time_of_day, limit=max(1, limit), seed=seed)
+                     craving=craving, activity=activity, mood=mood, time_of_day=time_of_day, limit=max(1, limit), seed=seed,
+                     taste=taste)
     full = int(home["full"].sum()) if "full" in home else 0
     n_home = min(len(home), max(full, (limit * 2) // 5 if limit > 1 else (1 if full or seed % 2 == 0 else 0)))
-    items = [{**k.card(r, "recipe"), "uses": list(r["uses"]) if isinstance(r.get("uses"), list) else []}
+    items = [{**k.card(r, "recipe"), "uses": list(r["uses"]) if isinstance(r.get("uses"), list) else [],
+              "personal_reason": taste.reason(r["name"], "", "homemade", CATEGORY_LABELS) if taste else None}
              for _, r in home.head(n_home).iterrows()]
     rows = cat.recommend(diets=p.dietaryPreferences, allergies=p.avoid, goals=p.goals, craving=craving,
-                         activity=activity, mood=mood, time_of_day=time_of_day, limit=limit - len(items), seed=seed) \
+                         activity=activity, mood=mood, time_of_day=time_of_day, limit=limit - len(items), seed=seed, taste=taste) \
         if limit > len(items) else pd.DataFrame()
-    return items + [{**card(r), "kind": "product"} for _, r in rows.iterrows()]
+    return items + [{**card(r), "kind": "product", "personal_reason": cat.reason(r, taste)} for _, r in rows.iterrows()]
 
 
 @app.post("/api/recommend")
 def recommend(req: RecommendRequest):
     cat: Catalogue = state["cat"]
     p = req.profile
+    taste = taste_of(req.taste)
     rules = cat.applied_rules(p.dietaryPreferences, p.allergies, req.craving, req.activity, req.mood or "", p.goals, req.time_of_day)
     if p.exclusions:
         rules.append(f"Leaving out anything listing: {', '.join(p.exclusions)}")
     rules.append("Homemade ideas from USDA MyPlate Kitchen recipes" + (", using your pantry first" if p.pantryItems else ""))
+    if taste:
+        rules.append("Within these rules, nudged towards what you saved, logged or looked at, and away from what you marked not for me")
+    rules.append("No two picks are the same snack, and a second pick from the same brand or category needs a clearly better rank")
     return {
-        "items": mixed(p, req.craving, req.activity, req.mood or "", req.time_of_day, req.limit, req.seed),
+        "items": mixed(p, req.craving, req.activity, req.mood or "", req.time_of_day, req.limit, req.seed, taste or None),
         "rules_applied": rules,
-        "ranking": "70% model health score + 30% rule-based preferences",
+        "ranking": "70% model health score + 30% rule-based preferences" + (", plus at most 0.1 for your taste" if taste else ""),
     }
 
 
