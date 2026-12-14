@@ -1,5 +1,5 @@
 // Client for the local FastAPI backend (/api/*). Shapes the server's answers into the app's types.
-import type { Category, GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SnackDetails, SortOrder, TasteSignals, UserProfile } from '../types';
+import type { Category, Collection, GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, SwapWhy, TasteSignals, UserProfile } from '../types';
 import { classify, splitIngredients, timeOfDay } from './rules';
 
 type ApiNutrients = {
@@ -13,7 +13,9 @@ type ApiSnack = {
     id?: string; kind?: GeneratedSnack['kind']; uses?: string[]; allergy_conflicts?: string[];
     category?: Category | null; personal_reason?: string | null;
 };
+type ApiSwap = ApiSnack & { why: Omit<SwapWhy, 'vsGrade'> & { vs_grade: Grade } };
 type ApiDetail = ApiSnack & {
+    swaps?: ApiSwap[];
     ingredients?: string; ingredients_list?: string[]; instructions?: string[]; ingredients_incomplete: boolean;
     diet: SnackDetails['diet'] | null; allergens_declared: string[]; allergy_conflicts: string[];
     alternatives: ApiSnack[]; variations: ApiSnack[]; source: string;
@@ -25,19 +27,27 @@ export type NutrientInput = Omit<ApiNutrients, 'fiber' | 'fruits_veg_legumes'> &
 
 export const OFFLINE_MESSAGE = "We couldn't reach the snack service. Check it is running, then try again.";
 
+/** The request never reached the server (no connection, or the service is not running). */
+export class OfflineError extends Error {
+    readonly offline = true;
+    constructor() { super(OFFLINE_MESSAGE); }
+}
+export const isOffline = (e: unknown) => e instanceof OfflineError;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
     try {
         res = await fetch(path, init);
     } catch {
-        throw new Error(OFFLINE_MESSAGE);
+        throw new OfflineError();
     }
     if (!res.ok) {
         const body = await res.json().catch(() => null);
         const detail = body?.detail;
         if (typeof detail === 'string') throw new Error(detail);
-        // The dev proxy answers 502/504 when the backend is down.
-        throw new Error(res.status >= 500 ? OFFLINE_MESSAGE : 'Something in that request was not accepted. Check it and try again.');
+        // The dev and preview proxies answer 502/504 when the backend is down.
+        if (res.status >= 500) throw new OfflineError();
+        throw new Error('Something in that request was not accepted. Check it and try again.');
     }
     return res.json();
 }
@@ -85,7 +95,7 @@ export const toSnack = (s: ApiSnack): GeneratedSnack => {
     };
 };
 
-export type Suggestions = { items: GeneratedSnack[]; rules: string[] };
+export type Suggestions = { items: GeneratedSnack[]; rules: string[]; generatedAt?: string };
 
 export const generateSnackSuggestions = async (profile: UserProfile, craving: string, activity: string, mood: Mood | '', taste?: TasteSignals): Promise<Suggestions> => {
     const r = await post<{ items: ApiSnack[]; rules_applied: string[] }>('/api/recommend', {
@@ -94,24 +104,33 @@ export const generateSnackSuggestions = async (profile: UserProfile, craving: st
     return { items: r.items.map(toSnack), rules: r.rules_applied };
 };
 
-/** Five picks for today, seeded by the date: they change only when your answers or what you save, log or skip do. */
+/** Five picks for today, seeded by the date: they change only when your answers or what you save, log or skip do.
+ *  A GET, so the service worker can keep the last answer for offline use; generatedAt says when it was made. */
 export const getTodaysPicks = async (profile: UserProfile, taste?: TasteSignals): Promise<Suggestions> => {
     const day = new Date().toDateString();
     const seed = [...day].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 1e6, 7);
-    const r = await post<{ items: ApiSnack[]; rules_applied: string[] }>('/api/recommend', {
-        profile: profileBody(profile), time_of_day: timeOfDay(), limit: 5, seed, taste,
-    });
-    return { items: r.items.map(toSnack), rules: r.rules_applied };
+    const q = new URLSearchParams({ time_of_day: timeOfDay(), limit: '5', seed: String(seed) });
+    profile.dietaryPreferences.forEach(d => q.append('diet', d));
+    profile.allergies.forEach(a => q.append('allergy', a));
+    (profile.exclusions ?? []).forEach(e => q.append('exclude', e));
+    profile.goals.forEach(g => q.append('goal', g));
+    (profile.pantryItems ?? []).forEach(p => q.append('pantry', p));
+    if (taste) (Object.entries(taste) as [string, string[]][]).forEach(([k, ids]) => ids.forEach(id => q.append(k, id)));
+    const r = await request<{ items: ApiSnack[]; rules_applied: string[]; generated_at: string }>(`/api/picks?${q}`);
+    return { items: r.items.map(toSnack), rules: r.rules_applied, generatedAt: r.generated_at };
 };
 
 export const daySeed = (d = new Date()) => Number(`${d.getFullYear()}${d.getMonth() + 1}${d.getDate()}`);
 
-export type DiscoverQuery = { q?: string; category?: Category | ''; sort?: SortOrder | 'shuffle'; diets?: string[]; avoid?: string[]; limit?: number; offset?: number; seed?: number; taste?: TasteSignals };
+export type DiscoverQuery = { q?: string; category?: Category | ''; collection?: string; sort?: SortOrder | 'shuffle'; diets?: string[]; avoid?: string[]; limit?: number; offset?: number; seed?: number; taste?: TasteSignals };
+export type DiscoverResult = { items: GeneratedSnack[]; total: number; search?: SearchNotes | null; collection?: Collection | null };
 
-export const discover = async (o: DiscoverQuery): Promise<{ items: GeneratedSnack[]; total: number }> => {
+export const discover = async (o: DiscoverQuery): Promise<DiscoverResult> => {
     const q = new URLSearchParams();
     if (o.q) q.set('q', o.q);
     if (o.category) q.set('category', o.category);
+    if (o.collection) q.set('collection', o.collection);
+    q.set('month', String(new Date().getMonth() + 1)); // Seasonal homemade follows your calendar, not the server's
     q.set('sort', o.sort ?? 'best');
     (o.diets ?? []).forEach(d => q.append('diet', d));
     (o.avoid ?? []).forEach(a => q.append('allergy', a));
@@ -119,8 +138,23 @@ export const discover = async (o: DiscoverQuery): Promise<{ items: GeneratedSnac
     q.set('offset', String(o.offset ?? 0));
     if (o.seed) q.set('seed', String(o.seed));
     if (o.sort === 'for_you' && o.taste) (Object.entries(o.taste) as [string, string[]][]).forEach(([k, ids]) => ids.forEach(id => q.append(k, id)));
-    const r = await request<{ items: ApiSnack[]; total: number }>(`/api/discover?${q}`);
-    return { items: r.items.map(toSnack), total: r.total };
+    const r = await request<{ items: ApiSnack[]; total: number; search?: SearchNotes | null; collection?: Collection | null }>(`/api/discover?${q}`);
+    return { items: r.items.map(toSnack), total: r.total, search: r.search, collection: r.collection };
+};
+
+/** The rule-based collections, with each rule in words and how many snacks it holds. */
+export const getCollections = (): Promise<Collection[]> =>
+    request<Collection[]>(`/api/collections?month=${new Date().getMonth() + 1}`);
+
+const toSwap = (s: ApiSwap): Swap => ({
+    snack: toSnack(s),
+    why: { grade: s.why.grade, vsGrade: s.why.vs_grade, text: s.why.text, facts: s.why.facts, missing: s.why.missing },
+});
+
+/** Healthier swaps for a snack you have (a barcode or recipe/food id), within your diet and avoid list. */
+export const getSwaps = async (id: string, profile: UserProfile): Promise<{ name: string; grade: Grade; swaps: Swap[] }> => {
+    const r = await request<{ name: string; grade: Grade; swaps: ApiSwap[] }>(`/api/swaps/${encodeURIComponent(id)}?${profileQuery(profile)}`);
+    return { name: r.name, grade: r.grade, swaps: r.swaps.map(toSwap) };
 };
 
 const toDetails = (d: ApiDetail): SnackDetails => {
@@ -143,6 +177,7 @@ const toDetails = (d: ApiDetail): SnackDetails => {
         servingSize: d.serving_size,
         perServing: d.per_serving ? toNutrition(d.per_serving) : undefined,
         description: d.description,
+        swaps: d.swaps?.map(toSwap),
     };
 };
 
