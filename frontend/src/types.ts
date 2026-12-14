@@ -4,7 +4,7 @@ export type Goal = "Lose Weight" | "Maintain Weight" | "Gain Muscle" | "Eat Heal
 export type Mood = "Happy" | "Stressed" | "Tired" | "Neutral" | "Sad" | "Energetic" | "Calm";
 /** Discover categories, as the backend names them. */
 export type Category = "homemade" | "sweets" | "chocolate" | "biscuits" | "pastries" | "nuts" | "crisps" | "dried-fruit";
-export type SortOrder = "best" | "protein" | "fibre" | "less_sugar" | "fewer_calories" | "widely_sold";
+export type SortOrder = "best" | "protein" | "fibre" | "less_sugar" | "fewer_calories" | "widely_sold" | "for_you";
 export type Budget = "low" | "medium" | "high";
 
 export interface Challenge {
@@ -82,6 +82,10 @@ export interface GeneratedSnack {
   allergyConflicts?: string[];
   /** Barcodes listed under this name in Open Food Facts (Discover's "widely sold" order). */
   listings?: number;
+  /** Discover category, from the server's rules ("nuts", "crisps", "homemade"...). */
+  category?: Category;
+  /** Which of the person's own signals lifted this pick ("Because you saved Natural Almonds"), when one did. */
+  personalReason?: string;
 }
 
 /** What the scanner saw in a photo without a known barcode. */
@@ -166,4 +170,24 @@ export interface HistoryEntry {
   /** Rules the server applied (diet, allergies, goals...). */
   rules?: string[];
   mood?: Mood;
+}
+
+/** A snack marked "not for me" or opened, kept per account to learn taste. */
+export interface TasteEvent {
+  snack: GeneratedSnack;
+  at: string;
+}
+
+/** Saved and logged snacks older than these times are no longer used for taste (the snacks themselves stay). */
+export interface TasteResets {
+  saved?: string;
+  logged?: string;
+}
+
+/** What is sent to the server: snack ids per signal, newest first. */
+export interface TasteSignals {
+  saved: string[];
+  logged: string[];
+  viewed: string[];
+  dismissed: string[];
 }
