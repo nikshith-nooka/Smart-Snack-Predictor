@@ -201,6 +201,9 @@ class Kitchen:
         """Homemade ideas: recipes fully covered by the pantry first, then the best-ranked recipes."""
         df = self.recipes[self.recipes["kind"] == "recipe"]
         df = df[self.allowed(df, diets, allergies)]
+        if "Eat Healthier" in goals:  # same rule as the catalogue: A and B only, when there are enough
+            healthy = df[df["predicted_grade"].isin(["A", "B"])]
+            df = healthy if len(healthy) >= limit else df
         c = craving.lower()
         patterns = [p for w, p in CRAVINGS.items() if w in c]
         free = [w for w in re.findall(r"[a-z]{4,}", c) if w not in CRAVINGS and w not in {"something", "anything"}]
