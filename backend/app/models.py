@@ -7,6 +7,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from threadpoolctl import ThreadpoolController
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 GRADE_LABELS = ["A", "B", "C", "D", "E"]
@@ -59,6 +60,9 @@ class NutriScoreModel:
         art = joblib.load(path)
         self.model, self.features, self.version = art["model"], art["features"], art["version"]
         self.reference = art["reference"]
+        # Made after loading, so it sees scikit-learn's OpenMP. Spinning up OpenMP threads costs ~40 ms a call,
+        # far more than predicting a few hundred rows on one thread.
+        self.openmp = ThreadpoolController()
         # classes_ are 'a'..'e'; ranks 0 (best) .. 4 (worst)
         self.ranks = np.array(["abcde".index(c) for c in art["classes"]], dtype=float)
         self.classes = [c.upper() for c in art["classes"]]
@@ -75,7 +79,10 @@ class NutriScoreModel:
         return df.reindex(columns=self.features).astype(float)
 
     def proba(self, X: pd.DataFrame) -> np.ndarray:
-        return self.model.predict_proba(X)
+        if len(X) > 5000:  # the whole catalogue at startup: use every core
+            return self.model.predict_proba(X)
+        with self.openmp.limit(limits=1, user_api="openmp"):
+            return self.model.predict_proba(X)
 
     def summarize(self, proba: np.ndarray) -> dict[str, np.ndarray]:
         """Predicted grade, expected rank (0=A..4=E) and a 0-100 health score derived from it."""
