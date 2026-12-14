@@ -1,6 +1,5 @@
-// Client for the local FastAPI backend. Replaces services/geminiService.ts; returns the same
-// shapes the Gemini functions returned, plus the model fields (prediction, official grade, ...).
-import type { GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SnackDetails, UserProfile } from '../types';
+// Client for the local FastAPI backend (/api/*). Shapes the server's answers into the app's types.
+import type { Category, GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SnackDetails, SortOrder, UserProfile } from '../types';
 import { classify, splitIngredients, timeOfDay } from './rules';
 
 type ApiNutrients = {
@@ -10,8 +9,8 @@ type ApiNutrients = {
 type ApiSnack = {
     code?: string | null; name: string; brand?: string; image_url?: string | null; nutrients: ApiNutrients;
     serving_g?: number | null; predicted_grade?: Grade; official_grade?: Grade | null;
-    prediction?: Prediction; reason?: string;
-    id?: string; kind?: GeneratedSnack['kind']; uses?: string[];
+    prediction?: Prediction; reason?: string; subgroup?: string; listings?: number;
+    id?: string; kind?: GeneratedSnack['kind']; uses?: string[]; allergy_conflicts?: string[];
 };
 type ApiDetail = ApiSnack & {
     ingredients?: string; ingredients_list?: string[]; instructions?: string[]; ingredients_incomplete: boolean;
@@ -23,18 +22,21 @@ type ApiDetail = ApiSnack & {
 
 export type NutrientInput = Omit<ApiNutrients, 'fiber' | 'fruits_veg_legumes'> & { fiber?: number | null; fruits_veg_legumes?: number | null };
 
+export const OFFLINE_MESSAGE = "We couldn't reach the snack service. Check it is running, then try again.";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
     try {
         res = await fetch(path, init);
     } catch {
-        throw new Error("We couldn't connect. Check your connection and try again.");
+        throw new Error(OFFLINE_MESSAGE);
     }
     if (!res.ok) {
         const body = await res.json().catch(() => null);
         const detail = body?.detail;
-        // Our own messages are plain strings; validation lists and server errors get a friendly line.
-        throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.');
+        if (typeof detail === 'string') throw new Error(detail);
+        // The dev proxy answers 502/504 when the backend is down.
+        throw new Error(res.status >= 500 ? OFFLINE_MESSAGE : 'Something in that request was not accepted. Check it and try again.');
     }
     return res.json();
 }
@@ -43,8 +45,13 @@ const post = <T,>(path: string, body: unknown) =>
     request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 const profileBody = (p: UserProfile) => ({
-    dietaryPreferences: p.dietaryPreferences, allergies: p.allergies, goals: p.goals, pantryItems: p.pantryItems ?? [],
+    dietaryPreferences: p.dietaryPreferences, allergies: p.allergies, goals: p.goals,
+    pantryItems: p.pantryItems ?? [], exclusions: p.exclusions ?? [],
 });
+
+/** Allergies and excluded ingredients: both are checked the same way on the server. */
+export const avoidList = (p: Pick<UserProfile, 'allergies' | 'exclusions'>) =>
+    [...p.allergies, ...(p.exclusions ?? [])].filter((s, i, all) => all.indexOf(s) === i);
 
 export const toNutrition = (n: ApiNutrients): Nutrition => ({
     calories: n.energy_kcal, protein: n.proteins, carbs: n.carbohydrates, fat: n.fat, fiber: n.fiber, sugar: n.sugars,
@@ -55,38 +62,61 @@ export const toSnack = (s: ApiSnack): GeneratedSnack => {
     const grade = s.prediction?.grade ?? s.predicted_grade ?? 'C';
     return {
         // Some catalogue names are all lower case ("tea matzos"): capitalise the first letter.
-        name: (n => n.charAt(0).toUpperCase() + n.slice(1))(s.brand ? `${s.name} (${s.brand})` : s.name),
+        name: (n => n.charAt(0).toUpperCase() + n.slice(1))(s.name),
         classification: classify(grade),
+        grade,
         reason: s.reason ?? '',
         code: s.code ?? undefined,
-        brand: s.brand,
+        brand: s.brand || undefined,
         imageUrl: s.image_url ?? undefined,
         prediction: s.prediction,
         officialGrade: s.official_grade ?? null,
         nutrition: toNutrition(s.nutrients),
         servingG: s.serving_g ?? null,
         snackId: s.kind && s.kind !== 'product' ? s.id : undefined,
-        kind: s.kind,
+        kind: s.kind ?? (s.code ? 'product' : undefined),
+        subgroup: s.subgroup,
         pantryUses: s.uses?.length ? s.uses : undefined,
+        allergyConflicts: s.allergy_conflicts,
+        listings: s.listings,
     };
 };
 
-// ---- the eight former Gemini calls ----
+export type Suggestions = { items: GeneratedSnack[]; rules: string[] };
 
-export const generateSnackSuggestions = async (profile: UserProfile, craving: string, activity: string, mood: Mood | ''): Promise<GeneratedSnack[]> => {
-    const r = await post<{ items: ApiSnack[] }>('/api/recommend', {
-        profile: profileBody(profile), craving, activity, mood: mood || null, limit: 5, seed: Date.now() % 1e6,
+export const generateSnackSuggestions = async (profile: UserProfile, craving: string, activity: string, mood: Mood | ''): Promise<Suggestions> => {
+    const r = await post<{ items: ApiSnack[]; rules_applied: string[] }>('/api/recommend', {
+        profile: profileBody(profile), craving, activity, mood: mood || null, limit: 6, seed: Date.now() % 1e6,
     });
-    return r.items.map(toSnack);
+    return { items: r.items.map(toSnack), rules: r.rules_applied };
 };
 
-export const getDashboardSuggestion = async (profile: UserProfile): Promise<GeneratedSnack | null> => {
-    const day = new Date().toDateString(); // same suggestion all day, a new one tomorrow
+/** Five picks for today: the same all day, new ones tomorrow (seeded by the date). */
+export const getTodaysPicks = async (profile: UserProfile): Promise<Suggestions> => {
+    const day = new Date().toDateString();
     const seed = [...day].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 1e6, 7);
-    const r = await post<{ items: ApiSnack[] }>('/api/recommend', {
-        profile: profileBody(profile), time_of_day: timeOfDay(), limit: 1, seed,
+    const r = await post<{ items: ApiSnack[]; rules_applied: string[] }>('/api/recommend', {
+        profile: profileBody(profile), time_of_day: timeOfDay(), limit: 5, seed,
     });
-    return r.items[0] ? toSnack(r.items[0]) : null;
+    return { items: r.items.map(toSnack), rules: r.rules_applied };
+};
+
+export const daySeed = (d = new Date()) => Number(`${d.getFullYear()}${d.getMonth() + 1}${d.getDate()}`);
+
+export type DiscoverQuery = { q?: string; category?: Category | ''; sort?: SortOrder | 'shuffle'; diets?: string[]; avoid?: string[]; limit?: number; offset?: number; seed?: number };
+
+export const discover = async (o: DiscoverQuery): Promise<{ items: GeneratedSnack[]; total: number }> => {
+    const q = new URLSearchParams();
+    if (o.q) q.set('q', o.q);
+    if (o.category) q.set('category', o.category);
+    q.set('sort', o.sort ?? 'best');
+    (o.diets ?? []).forEach(d => q.append('diet', d));
+    (o.avoid ?? []).forEach(a => q.append('allergy', a));
+    q.set('limit', String(o.limit ?? 24));
+    q.set('offset', String(o.offset ?? 0));
+    if (o.seed) q.set('seed', String(o.seed));
+    const r = await request<{ items: ApiSnack[]; total: number }>(`/api/discover?${q}`);
+    return { items: r.items.map(toSnack), total: r.total };
 };
 
 const toDetails = (d: ApiDetail): SnackDetails => {
@@ -115,7 +145,7 @@ const toDetails = (d: ApiDetail): SnackDetails => {
 const profileQuery = (profile: UserProfile) => {
     const q = new URLSearchParams();
     profile.dietaryPreferences.forEach(d => q.append('diet', d));
-    profile.allergies.forEach(a => q.append('allergy', a));
+    avoidList(profile).forEach(a => q.append('allergy', a));
     return q;
 };
 
@@ -130,12 +160,13 @@ export const getSnackDetails = async (idOrName: string, profile: UserProfile): P
 /** One row per product name: the same snack is often listed under several barcodes. */
 export const searchSnacks = async (q: string): Promise<GeneratedSnack[]> =>
     (await request<ApiSnack[]>(`/api/snacks?q=${encodeURIComponent(q)}&limit=20`)).map(toSnack)
-        .filter((s, i, all) => all.findIndex(x => x.name === s.name) === i).slice(0, 10);
+        .filter((s, i, all) => all.findIndex(x => x.name === s.name && x.brand === s.brand) === i).slice(0, 10);
 
 /** Photo -> barcode -> catalogue product; without a known barcode, the on-device recogniser names the snack. */
-export const classifySnackFromImage = async (file: File): Promise<ScanResult> => {
+export const classifySnackFromImage = async (file: File, profile: UserProfile): Promise<ScanResult> => {
     const form = new FormData();
     form.append('image', file);
+    avoidList(profile).forEach(a => form.append('allergy', a));
     const r = await request<{
         products: ApiSnack[]; snack: ApiSnack | null;
         recognition: { is_food: boolean; sure: boolean; guesses: { label: string; probability: number; snack: ApiSnack | null }[] } | null;
@@ -167,14 +198,12 @@ export const generatePantrySnacks = async (items: string[], profile: UserProfile
     return { snacks, unmatched: r.unmatched };
 };
 
-export const analyzeJournalEntry = async (text: string, profile: UserProfile): Promise<Omit<JournalEntry, 'id' | 'timestamp' | 'text'>> => {
-    const r = await post<{ mood: Mood; probabilities: Record<Mood, number>; suggestion: ApiSnack | null }>(
+export const analyzeJournalEntry = async (text: string, profile: UserProfile): Promise<Omit<JournalEntry, 'id' | 'timestamp' | 'text'> & { rules: string[] }> => {
+    const r = await post<{ mood: Mood; probabilities: Record<Mood, number>; suggestion: ApiSnack | null; rules_applied: string[] }>(
         '/api/mood', { text, profile: profileBody(profile), seed: Date.now() % 1e6 });
-    if (!r.suggestion) throw new Error('No snacks match your diet and allergy settings yet. You can change them in Settings.');
-    return { detectedMood: r.mood, moodProbabilities: r.probabilities, suggestion: toSnack(r.suggestion) };
+    if (!r.suggestion) throw new Error('No snack fits your diet and what you avoid yet. You can change them in Settings.');
+    return { detectedMood: r.mood, moodProbabilities: r.probabilities, suggestion: toSnack(r.suggestion), rules: r.rules_applied };
 };
-
-// ---- new: label prediction and comparison ----
 
 export const predictLabel = async (name: string, nutrients: NutrientInput): Promise<GeneratedSnack> => {
     const r = await post<{ name: string; nutrients: ApiNutrients; prediction: Prediction; reason: string }>('/api/predict', { name, nutrients });
@@ -182,6 +211,14 @@ export const predictLabel = async (name: string, nutrients: NutrientInput): Prom
 };
 
 export type CompareInput = { code: string } | { name: string; nutrients: NutrientInput };
+
+/** How a snack goes into a comparison: by barcode when it has one, otherwise by its nutrition per 100 g. */
+export const compareInput = (s: GeneratedSnack): CompareInput | null => {
+    if (s.code) return { code: s.code };
+    const n = s.nutrition;
+    if (!n) return null;
+    return { name: s.name, nutrients: { energy_kcal: n.calories, fat: n.fat, saturated_fat: n.saturatedFat ?? 0, carbohydrates: n.carbs, sugars: n.sugar, proteins: n.protein, salt: n.salt ?? 0, fiber: n.fiber, fruits_veg_legumes: n.fruitsVegLegumes ?? null } };
+};
 
 export const compareSnacks = async (items: CompareInput[]): Promise<{ items: GeneratedSnack[]; bestIndex: number }> => {
     const r = await post<{ items: ApiSnack[]; best_index: number }>('/api/compare', { items });
