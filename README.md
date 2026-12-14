@@ -72,7 +72,6 @@ python3.12 -m venv .venv
 .venv/bin/python -m ml.download          # raw Open Food Facts, USDA and GoEmotions files (resumable)
 .venv/bin/python -m ml.build_dataset     # data/processed/snacks.parquet and whole_foods.parquet (~5 min)
 .venv/bin/python -m ml.build_recipes     # data/processed/dishes.parquet
-git checkout -- recipes/recipes.json     # see the note below
 .venv/bin/python -m ml.download_vision   # photo recogniser weights, ~0.8 GB → models/siglip/
 
 # 3a. Development: two terminals
@@ -85,7 +84,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000   # http://localhost
 ```
 
 - The trained models (`models/*.joblib`), the recipe base with photos and all metrics files are committed. The processed catalogue, the USDA dish table and the recogniser weights are not, so step 2 must run before the API starts.
-- Note on `ml.build_recipes`: it builds the recipe base from MyPlate pages saved by `ml.download_recipes` (slow, about an hour, from the Internet Archive). Without those pages it still writes `dishes.parquet`, but it also rewrites `recipes.json` as an empty list. That is why the `git checkout` line restores the committed recipes. To rebuild the recipes themselves, run `python -m ml.download_recipes` first and skip that line.
+- Note on `ml.build_recipes`: it always writes `dishes.parquet`. The recipe base itself (`recipes/recipes.json`) is committed; the script only rebuilds it when MyPlate pages saved by `python -m ml.download_recipes` are present (slow, about an hour, from the Internet Archive). Without them it keeps the committed recipes.
 - Without the recogniser weights the app still works. A photo then only reads barcodes.
 - Retraining is optional: `python -m ml.train_nutriscore` and `python -m ml.train_mood` take about a minute each.
 - No environment variables are needed.
