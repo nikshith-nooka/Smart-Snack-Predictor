@@ -1,76 +1,90 @@
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/bricolage-grotesque';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Tokens: warm oat base, forest green for actions, orange for the scan button and highlights.
+   Values are "r g b" so Tailwind can add alpha. Contrast pairs are checked in the README. */
 :root {
-  --color-background: 0 0% 100%;
-  --color-foreground: 222.2 84% 4.9%;
-  --color-card: 0 0% 100%;
-  --color-card-foreground: 222.2 84% 4.9%;
-  --color-primary: 250 60% 55%;
-  --color-primary-foreground: 0 0% 100%;
-  --color-primary-dark: 250 70% 65%;
-  --color-secondary: 210 40% 96.1%;
-  --color-secondary-foreground: 215.4 16.3% 46.9%;
-  --color-muted: 210 40% 96.1%;
-  --color-muted-foreground: 215.4 16.3% 46.9%;
-  --color-accent: 210 40% 96.1%;
-  --color-accent-foreground: 220.9 39.3% 11%;
-  --color-destructive: 0 84.2% 60.2%;
-  --color-destructive-foreground: 210 40% 98%;
+  --oat: 244 240 231;
+  --surface: 255 253 248;
+  --sand: 234 227 212;
+  --line: 222 214 197;
+  --ink: 24 38 31;
+  --muted: 88 100 92;
+  --forest: 31 77 58;
+  --on-forest: 255 253 248;
+  --forest-soft: 220 233 222;
+  --orange: 240 138 75;
+  --on-orange: 43 22 8;
+  --orange-soft: 252 228 211;
+  --danger: 178 42 31;
+  --danger-soft: 251 228 223;
+  --ok: 22 112 66;
+  --shadow: 56 44 22;
+  /* Used by the welcome glow (pulse-glow), which reads an HSL triple. */
+  --color-primary: 155 43% 21%;
+  color-scheme: light;
 }
 
 .dark {
-  --color-background: 224 71% 4%;
-  --color-foreground: 210 40% 98%;
-  --color-card: 224 71% 4%;
-  --color-card-foreground: 210 40% 98%;
-  /* Primary remains the same for both themes but primary-dark is available */
-  --color-secondary: 217.2 32.6% 17.5%;
-  --color-secondary-foreground: 215 20.2% 65.1%;
-  --color-muted: 217.2 32.6% 17.5%;
-  --color-muted-foreground: 215 20.2% 65.1%;
-  --color-accent: 217.2 32.6% 17.5%;
-  --color-accent-foreground: 210 40% 98%;
+  --oat: 17 24 20;
+  --surface: 25 34 29;
+  --sand: 36 47 41;
+  --line: 47 60 53;
+  --ink: 235 240 234;
+  --muted: 166 179 171;
+  --forest: 128 201 160;
+  --on-forest: 12 31 22;
+  --forest-soft: 33 56 45;
+  --orange: 244 156 102;
+  --on-orange: 43 22 8;
+  --orange-soft: 66 42 28;
+  --danger: 255 140 125;
+  --danger-soft: 72 30 26;
+  --ok: 120 205 155;
+  --shadow: 0 0 0;
+  --color-primary: 147 41% 64%;
+  color-scheme: dark;
 }
 
-body {
-  background-color: hsl(var(--color-background));
-  color: hsl(var(--color-foreground));
-  transition: background-color 0.5s ease, color 0.5s ease;
-  background-image:
-    radial-gradient(circle at 100% 0%, hsl(280 40% 50% / 0.1), transparent 30%),
-    radial-gradient(circle at 0% 100%, hsl(200 50% 50% / 0.1), transparent 30%);
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-feature-settings: 'ss01';
+  }
+  h1, h2, h3 { @apply font-display; letter-spacing: -0.02em; text-wrap: balance; }
+  ::selection { background: rgb(var(--orange) / 0.35); color: rgb(var(--ink)); }
+  :focus-visible { outline: 2px solid rgb(var(--orange)); outline-offset: 2px; border-radius: 6px; }
+  input, textarea, select { caret-color: rgb(var(--forest)); }
+  a { text-underline-offset: 3px; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+  .tabular { font-variant-numeric: tabular-nums; }
 }
-.dark body {
-  background-image:
-    radial-gradient(circle at 100% 0%, hsl(280 80% 50% / 0.2), transparent 35%),
-    radial-gradient(circle at 0% 100%, hsl(250 90% 60% / 0.2), transparent 35%);
+
+@layer components {
+  /* Horizontal rails: native scroll with snap, no visible scrollbar on touch. */
+  .rail { @apply flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 scroll-px-4 md:-mx-0 md:px-0 md:scroll-px-0; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rail > * { scroll-snap-align: start; }
+  .skeleton {
+    background: linear-gradient(90deg, rgb(var(--sand)) 0%, rgb(var(--line) / 0.6) 50%, rgb(var(--sand)) 100%);
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded-tile;
+  }
+  .press { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .press:active { transform: scale(0.97); }
 }
-.grainy::before {
-  content: "";
-  position: fixed;
-  top: -100%;
-  left: -50%;
-  width: 200%;
-  height: 300%;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  opacity: 0.03;
-  animation: grain 8s steps(10) infinite;
-  z-index: -1;
-}
-.dark .grainy::before {
-  opacity: 0.05;
-}
-@keyframes grain {
-  0%, 100% { transform: translate(0, 0); }
-  10% { transform: translate(-5%, -10%); }
-  20% { transform: translate(-15%, 5%); }
-  30% { transform: translate(7%, -25%); }
-  40% { transform: translate(-5%, 25%); }
-  50% { transform: translate(-15%, 10%); }
-  60% { transform: translate(15%, 0%); }
-  70% { transform: translate(0%, 15%); }
-  80% { transform: translate(3%, 35%); }
-  90% { transform: translate(-10%, 10%); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .skeleton { animation: none; }
 }
