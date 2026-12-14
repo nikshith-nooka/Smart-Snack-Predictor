@@ -1,57 +1,69 @@
-/** Same theme the app used with the Tailwind CDN, now built locally. */
+/** Design tokens live in src/index.css as CSS variables (light and dark); this maps them to Tailwind names. */
+const token = name => `rgb(var(--${name}) / <alpha-value>)`;
+
+export const keyframes = {
+  // The welcome screen's entrance (fade-in) and Get started glow (pulse-glow) keep the values they had before
+  // the redesign; src/lib/intro.test.ts fails if they change.
+  'fade-in': {
+    '0%': { opacity: '0' },
+    '100%': { opacity: '1' },
+  },
+  'slide-in-up': {
+    '0%': { transform: 'translateY(20px)', opacity: '0' },
+    '100%': { transform: 'translateY(0)', opacity: '1' },
+  },
+  'pulse-glow': {
+    '0%, 100%': { boxShadow: '0 0 0 0px hsl(var(--color-primary) / 0.3)' },
+    '50%': { boxShadow: '0 0 0 10px hsl(var(--color-primary) / 0)' },
+  },
+  rise: {
+    '0%': { transform: 'translateY(8px)', opacity: '0' },
+    '100%': { transform: 'translateY(0)', opacity: '1' },
+  },
+  shimmer: {
+    '0%': { backgroundPosition: '-200% 0' },
+    '100%': { backgroundPosition: '200% 0' },
+  },
+};
+
+export const animation = {
+  'fade-in': 'fade-in 0.5s ease-out forwards',
+  'slide-in-up': 'slide-in-up 0.5s ease-out forwards',
+  'pulse-glow': 'pulse-glow 2s infinite',
+  rise: 'rise 0.28s cubic-bezier(0.23, 1, 0.32, 1) both',
+  shimmer: 'shimmer 1.6s linear infinite',
+};
+
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   darkMode: 'class',
   theme: {
     extend: {
       colors: {
-        background: 'hsl(var(--color-background) / <alpha-value>)',
-        foreground: 'hsl(var(--color-foreground) / <alpha-value>)',
-        card: {
-          DEFAULT: 'hsl(var(--color-card) / <alpha-value>)',
-          foreground: 'hsl(var(--color-card-foreground) / <alpha-value>)',
-        },
-        primary: {
-          DEFAULT: 'hsl(var(--color-primary) / <alpha-value>)',
-          foreground: 'hsl(var(--color-primary-foreground) / <alpha-value>)',
-          dark: 'hsl(var(--color-primary-dark) / <alpha-value>)',
-        },
-        secondary: {
-          DEFAULT: 'hsl(var(--color-secondary) / <alpha-value>)',
-          foreground: 'hsl(var(--color-secondary-foreground) / <alpha-value>)',
-        },
-        muted: {
-          DEFAULT: 'hsl(var(--color-muted) / <alpha-value>)',
-          foreground: 'hsl(var(--color-muted-foreground) / <alpha-value>)',
-        },
-        accent: {
-          DEFAULT: 'hsl(var(--color-accent) / <alpha-value>)',
-          foreground: 'hsl(var(--color-accent-foreground) / <alpha-value>)',
-        },
-        destructive: {
-          DEFAULT: 'hsl(var(--color-destructive) / <alpha-value>)',
-          foreground: 'hsl(var(--color-destructive-foreground) / <alpha-value>)',
-        },
+        background: token('oat'),
+        surface: token('surface'),
+        sand: token('sand'),
+        line: token('line'),
+        foreground: token('ink'),
+        muted: { DEFAULT: token('sand'), foreground: token('muted') },
+        primary: { DEFAULT: token('forest'), foreground: token('on-forest'), soft: token('forest-soft') },
+        accent: { DEFAULT: token('orange'), foreground: token('on-orange'), soft: token('orange-soft') },
+        danger: { DEFAULT: token('danger'), soft: token('danger-soft') },
+        ok: token('ok'),
+        grade: { a: '#038141', b: '#85BB2F', c: '#FECB02', d: '#EE8100', e: '#E63E11' },
       },
-      keyframes: {
-        'fade-in': {
-          '0%': { opacity: '0' },
-          '100%': { opacity: '1' },
-        },
-        'slide-in-up': {
-          '0%': { transform: 'translateY(20px)', opacity: '0' },
-          '100%': { transform: 'translateY(0)', opacity: '1' },
-        },
-        'pulse-glow': {
-          '0%, 100%': { boxShadow: '0 0 0 0px hsl(var(--color-primary) / 0.3)' },
-          '50%': { boxShadow: '0 0 0 10px hsl(var(--color-primary) / 0)' },
-        },
+      fontFamily: {
+        display: ['"Bricolage Grotesque Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"Figtree Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
-      animation: {
-        'fade-in': 'fade-in 0.5s ease-out forwards',
-        'slide-in-up': 'slide-in-up 0.5s ease-out forwards',
-        'pulse-glow': 'pulse-glow 2s infinite',
+      borderRadius: { card: '1.25rem', tile: '1rem' },
+      boxShadow: {
+        lift: '0 1px 2px rgb(var(--shadow) / 0.05), 0 10px 28px -14px rgb(var(--shadow) / 0.22)',
+        float: '0 14px 34px -12px rgb(var(--shadow) / 0.4)',
       },
+      transitionTimingFunction: { out: 'cubic-bezier(0.23, 1, 0.32, 1)', drawer: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+      keyframes,
+      animation,
     },
   },
 };
