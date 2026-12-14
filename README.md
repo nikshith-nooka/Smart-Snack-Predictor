@@ -1,18 +1,26 @@
 # Smart Snack Predictor
 
-Snack suggestions, nutrition grades, photo scanning and mood journaling that run entirely on your own machine. There is no API key, no account and no cloud AI. Every result comes from a trained model, a real nutrition dataset or a written rule, and the app tells you which.
+[![CI](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml)
+
+Snack suggestions, nutrition grades, photo scanning and mood journaling that run on your own machine. There is no API key and no cloud AI service. Every result comes from a trained model, a real nutrition dataset or a written rule, and the app tells you which. Nutrition facts are never invented: when a value is missing, the app says so.
 
 ## What it does
 
+The journey is welcome → create an account, log in or continue as a guest → four optional setup questions (favourite kinds of snack, diet, things to avoid, goals) → Home. Every answer can be changed later in Settings, and results follow the change straight away.
+
 | Feature | How it works |
 |---|---|
-| Dashboard suggestion, snack generator | Ideas that mix homemade snacks (USDA MyPlate Kitchen recipes, the ones your pantry covers first) with packaged snacks from Open Food Facts. Diet and allergy filters plus craving, activity, mood and time-of-day rules apply to both. Everything is ranked by the Nutri-Score model. |
-| Snack detail | Takes a recipe id, a barcode or any snack name and matches it to a recipe, a USDA food or a product. If the match is not exact it says "Closest match for …". Every snack gets a grade (A–E), Healthy/Unhealthy and a one-line reason. |
+| Accounts | Local accounts kept in the browser: the password is hashed with PBKDF2-SHA-256 (150,000 rounds, Web Crypto) and each account's data lives in its own `localStorage` space. Download my data, log out and delete my account are in Settings. There is no password reset, and nothing is sent to a server. |
+| Home | Greeting, search, category chips, a daily homemade idea, today's calories (or an invitation to add body stats), streak and coins, your picks, rails for your favourite categories, widely sold snacks, recently suggested and saved snacks. |
+| Discover | Search by name, brand or ingredient, filter by category (homemade or one of 7 packaged groups), sort by grade, protein, fibre, sugar, calories or how widely sold, and optionally match your diet and avoid list. |
+| Snack ideas | Ideas that mix homemade snacks (USDA MyPlate Kitchen recipes, the ones your pantry covers first) with packaged snacks from Open Food Facts. Diet and allergy filters plus craving, activity, mood and time-of-day rules apply to both. Everything is ranked by the Nutri-Score model. |
+| Snack detail | Takes a recipe id, a barcode or any snack name and matches it to a recipe, a USDA food or a product. If the match is not exact it says "Closest match for …". Shows the photo, grade scale, a "Why this snack" list built from the model's explanation plus your diet and avoid-list checks, ingredients, steps for recipes, nutrition per 100 g, allergens, similar snacks, and buttons to log, save or compare. |
+| Saved and history | Heart any snack to save it. Every set of ideas you are shown (Home, Ideas, Journal, Scan, Pantry) is kept in a history of the last 30. |
 | Check and compare | Grade your own nutrition label, or compare 2–4 snacks side by side. |
 | Scan | A barcode in the photo (zxing-cpp) wins. If there is no known barcode, a local photo recogniser (SigLIP, zero-shot over 191 snacks) names the snack, then looks up its nutrition and grade. Below 60 % confidence it says it is not sure and shows its top 3 guesses. |
 | Pantry | Recipes your pantry covers (salt, oil, water and spices assumed), then graded pairings of your items. |
 | Journal | A local mood classifier picks one Healthy snack and explains it in terms of that mood. |
-| Challenges, coins, streak, log, analytics | Deterministic rules, stored in the browser's `localStorage`. |
+| Challenges, coins, streak, log, stats | Deterministic rules, stored in the browser's `localStorage`. |
 
 ## Architecture
 
@@ -23,14 +31,19 @@ Snack suggestions, nutrition grades, photo scanning and mood journaling that run
 There is no SQL database. Storage is:
 
 - **Server:** files under `backend/`, read into pandas when the API starts. These are `data/processed/*.parquet` (Open Food Facts snacks, USDA SR Legacy whole foods, USDA FNDDS dishes), `recipes/recipes.json`, `estimates.json` and `photos/`, and `models/*.joblib` plus the `models/siglip/` weights.
-- **Browser:** `localStorage` holds the profile, snack log, coins, challenges, journal entries and theme. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
+- **Browser:** `localStorage` holds the accounts (name, email, salted password hash) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
+- **Photo cache:** Open Food Facts product photos are fetched by the backend the first time they are shown and kept in `backend/data/photo_cache/` (gitignored), so the browser never calls Open Food Facts directly.
 
 | Path | Contents |
 |---|---|
 | `frontend/` | React 19, TypeScript, Vite, Tailwind (built locally), React Router |
-| `frontend/src/components/AppPages.tsx` | All pages |
+| `frontend/src/components/AppPages.tsx` | The app's pages (Home, Discover, Ideas, detail, Saved, History, Log, Scan, Pantry, Journal, Compare, Challenges, Settings, More) |
+| `frontend/src/components/Onboarding.tsx` | Welcome, sign-up and log-in, setup questions |
+| `frontend/src/components/ui.tsx` | Design system components: buttons, cards, chips, grade badge and scale, snack tiles, skeletons, empty and error states, toasts |
+| `frontend/src/components/StatsPage.tsx` | Charts, loaded only when opened |
+| `frontend/src/lib/accounts.ts` | Local accounts and per-account storage |
 | `frontend/src/lib/api.ts` | Client for `/api/*` |
-| `frontend/src/lib/rules.ts` | Healthy rule, calorie goal, streak, weekly challenges |
+| `frontend/src/lib/rules.ts` | Healthy rule, calorie goal, streak, weekly challenges, "Why this snack" reasons, saved and history helpers |
 | `frontend/src/contexts/AppContext.tsx` | App state, saved to `localStorage` |
 | `backend/app/main.py` | FastAPI endpoints. Serves `frontend/dist` when it has been built |
 | `backend/app/catalogue.py` | Product catalogue, diet and allergy filters, recommender, pantry pairings |
@@ -46,17 +59,19 @@ There is no SQL database. Storage is:
 | GET | `/api/health` | Status, model version, mood labels, catalogue and whole-food counts |
 | GET | `/api/lookup?q=&diet=&allergy=` | Recipe id or any snack name → recipe, estimate, USDA food or product detail, with match quality. 404 when nothing is close |
 | GET | `/api/snacks?q=&limit=` | Search the catalogue |
+| GET | `/api/discover?q=&category=&sort=&diet=&allergy=&limit=&offset=&seed=` | Browse: `category` is `homemade` or a packaged group; `sort` is `best`, `protein`, `fibre`, `less_sugar`, `fewer_calories`, `widely_sold` or `shuffle`. Returns items, total, categories and sorts |
+| GET | `/api/product-photo/{barcode}` | The product's Open Food Facts front photo, fetched once and cached on disk. 404 when there is none or Open Food Facts can't be reached (then it waits 60 s before trying again) |
 | GET | `/api/snacks/{barcode}?diet=&allergy=` | Product detail: prediction, explanation, alternatives, variations, allergy conflicts |
 | POST | `/api/predict` | Grade a nutrition label you type in |
 | POST | `/api/compare` | Grade 2–4 barcodes or labels and pick the best |
 | POST | `/api/recommend` | Profile plus craving, activity, mood or time of day → ranked homemade and packaged snacks |
-| POST | `/api/scan` | Image (8 MB max) → barcodes → products. With no known barcode: recognised snack, confidence, top 3 guesses |
+| POST | `/api/scan` | Image (8 MB max) plus optional allergies → barcodes → products. With no known barcode: recognised snack, confidence, top 3 guesses. Each card lists allergy conflicts |
 | POST | `/api/pantry` | Pantry items → covered recipes, then graded pairings |
 | POST | `/api/mood` | Journal text → mood, probabilities, one Healthy snack |
 | GET | `/api/photos/{file}` | Recipe photos (static files) |
 | GET | `/{path}` | The built frontend and its client-side routes (only when `frontend/dist` exists) |
 
-Pydantic rejects bad input with 422. Examples are negative nutrients or nutrients over 100 g, energy over 900 kcal, saturated fat above fat, sugars above carbohydrates, and unknown diets or moods. An unreadable image gets 415.
+Pydantic rejects bad input with 422. Examples are negative nutrients or nutrients over 100 g, energy over 900 kcal, saturated fat above fat, sugars above carbohydrates, unknown diets or moods, and allergy or ingredient words that are empty or too long (40 and 60 characters). The profile's `exclusions` (ingredients you'd rather skip) filter results exactly like allergies. An unreadable image gets 415, and an image too large to decode safely gets 413.
 
 ## Run it
 
@@ -66,7 +81,8 @@ Requirements: Python 3.12, Node 20+, and about 3 GB of free disk for the raw dat
 # 1. Backend environment
 cd backend
 python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt            # API, models and barcode reading
+.venv/bin/pip install -r requirements-vision.txt     # optional: photo recogniser (torch, ~2 GB)
 
 # 2. Data and weights (one time; downloads about 2.5 GB, then everything runs offline)
 .venv/bin/python -m ml.download          # raw Open Food Facts, USDA and GoEmotions files (resumable)
@@ -77,6 +93,7 @@ python3.12 -m venv .venv
 # 3a. Development: two terminals
 .venv/bin/uvicorn app.main:app --port 8000          # in backend/
 cd ../frontend && npm install && npm run dev         # http://localhost:5173 (proxies /api to :8000)
+# Other ports: PORT=5201 API_URL=http://127.0.0.1:8101 npm run dev
 
 # 3b. Or one server: build the frontend and let FastAPI serve it
 cd ../frontend && npm install && npm run build
@@ -85,16 +102,18 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000   # http://localhost
 
 - The trained models (`models/*.joblib`), the recipe base with photos and all metrics files are committed. The processed catalogue, the USDA dish table and the recogniser weights are not, so step 2 must run before the API starts.
 - Note on `ml.build_recipes`: it always writes `dishes.parquet`. The recipe base itself (`recipes/recipes.json`) is committed; the script only rebuilds it when MyPlate pages saved by `python -m ml.download_recipes` are present (slow, about an hour, from the Internet Archive). Without them it keeps the committed recipes.
-- Without the recogniser weights the app still works. A photo then only reads barcodes.
+- Without `requirements-vision.txt` or the recogniser weights the app still works. A photo then only reads barcodes.
 - Retraining is optional: `python -m ml.train_nutriscore` and `python -m ml.train_mood` take about a minute each.
-- No environment variables are needed.
+- No environment variables are needed. `SNACK_DATA_DIR` points the API at another folder of processed parquet files (the tests use it).
 
 Tests:
 
 ```bash
 cd backend && .venv/bin/python -m pytest      # cleaning rules, no leakage, models, every endpoint, recipes, photo scan
-cd frontend && npm test && npm run build      # rule helpers (Vitest), type check, production build
+cd frontend && npx tsc --noEmit && npm test && npm run build   # type check, Vitest, production build
 ```
+
+`backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it. GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs the backend tests and `pip-audit`, and the frontend type check, tests, build and `npm audit --omit=dev --audit-level=high` on every push and pull request.
 
 ## Results
 
@@ -127,6 +146,10 @@ Test per-class F1: A 0.863, B 0.788, C 0.872, D 0.945, E 0.986. ROC-AUC (one-vs-
 
 **Offline check:** the API was run with all outbound network access denied, and every endpoint plus every page was exercised. At runtime only Open Food Facts product photos (which fall back to a placeholder) and the browser's own speech recognition use the internet. This check was done before the recipes and the photo recogniser were added. Both read only local files.
 
+## Design
+
+One set of colour tokens (CSS variables) drives a light and a dark theme, following the system setting unless you pick one. The base is warm oat with forest green and a warm orange accent. Text contrast meets WCAG AA in both themes: body text 13.8:1 (light) and 15.6:1 (dark), secondary text at least 4.85:1, and text on the green and orange buttons at least 6.9:1. Keyboard focus is always visible, every control has a label, and reduced-motion settings are respected. Phones get a bottom tab bar with a raised Scan button; tablets and desktops get a top bar, and Discover gets a filter sidebar.
+
 ## Rules (not the model)
 
 - **Healthy / Unhealthy:** predicted grade A or B means Healthy.
@@ -134,16 +157,21 @@ Test per-class F1: A 0.863, B 0.788, C 0.872, D 0.945, E 0.986. ROC-AUC (one-vs-
 - **Allergies:** a product is excluded if its allergen or trace tags match, or if its name, category tags or ingredient text contain the allergy word or its FR/DE/ES/IT/NL/PT translation. This over-excludes on purpose ("nut" also hits "coconut").
 - **Ranking:** 70 % model health score plus 30 % preferences. Post-workout or Gain Muscle favours protein. Lose Weight or evening favours lower energy density. Study/work, Stressed, Sad or Tired favours lower sugar. Morning or Tired favours fibre. The top of the ranking is sampled, so repeated requests vary.
 - **Homemade ideas:** up to 2 of 5 suggestions are recipes, more when your pantry fully covers them. Recipes pass the same diet, allergy and craving filters.
+- **Goals:** Eat Healthier keeps only grades A and B when enough remain. Maintain Weight is used only for the calorie estimate.
+- **Things to avoid:** ingredients you'd rather skip go through the same filter as allergies, and the "How we picked these" list names them.
+- **Widely sold:** there is no popularity data, so "Widely sold" counts how many barcodes in Open Food Facts share the product's name.
+- **Budget:** stored with your profile but not used. The snack data has no prices.
 - **Calorie goal:** Mifflin-St Jeor with the male and female constants averaged (the profile has no sex field), times an activity factor. Lose Weight subtracts 500 kcal and Gain Muscle adds 300.
 - **Streak and challenges:** a streak counts consecutive days on which every logged snack was Healthy. Weekly challenges reset on Monday.
 
 ## Data sources and licences
 
-- **Open Food Facts:** product data © Open Food Facts contributors, available under the [Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/). Product images are CC BY-SA. The derived `snacks.parquet` is a derivative database under the same licence. Product photos are loaded from Open Food Facts at runtime and are not stored here.
+- **Open Food Facts:** product data © Open Food Facts contributors, available under the [Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/). Product images are CC BY-SA 3.0 (© Open Food Facts contributors). The derived `snacks.parquet` is a derivative database under the same licence. Product photos are fetched by the backend when first shown and cached locally; they are not committed. Snack pages credit Open Food Facts.
 - **USDA FoodData Central** (SR Legacy and FNDDS): public domain (CC0).
-- **USDA MyPlate Kitchen recipes and photos:** used with the attribution MyPlate Kitchen's terms require. Every recipe page shows "USDA MyPlate Kitchen", the recipe title and source, "Available at MyPlate.gov/MyPlateKitchen", the access date, and **"Not an endorsement by USDA"**. This project is not affiliated with or endorsed by USDA.
+- **USDA MyPlate Kitchen recipes and photos:** the three welcome-screen photos (`frontend/src/assets/photos/`: Apple Wedges with Pumpkin Almond Butter, Avocado Breakfast Bruschetta, Banana Cocoa Yogurt Pops) are re-encoded copies of MyPlate Kitchen recipe photos. Used with the attribution MyPlate Kitchen's terms require. Every recipe page shows "USDA MyPlate Kitchen", the recipe title and source, "Available at MyPlate.gov/MyPlateKitchen", the access date, and **"Not an endorsement by USDA"**. This project is not affiliated with or endorsed by USDA.
 - **GoEmotions** (mood training data): Apache-2.0.
 - **SigLIP** (`google/siglip-base-patch16-224`, photo recogniser weights): Apache-2.0.
+- **Fonts:** Bricolage Grotesque and Figtree, SIL Open Font License 1.1, bundled through Fontsource.
 
 File versions and checksums are listed in [DATASET.md](DATASET.md).
 
@@ -156,4 +184,6 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Recipe nutrition per 100 g is estimated by weighing ingredients with USDA portion data (median 11 % off MyPlate's published calories). Recipe allergens are detected from ingredient wording.
 - Pantry matching is keyword-based. Some common foods only match a processed variant (for example fresh eggs → dried egg) because the raw USDA entry lacks sugar or saturated-fat values.
 - Calorie and challenge logic are simple documented rules, not dietary advice. Nothing here is medical advice.
-- The frontend bundle is a single chunk of about 800 kB (Recharts). It is not code-split.
+- Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices.
+- Photo results take a few seconds the first time while the recogniser loads.
+- Filtering by allergies or excluded ingredients scans every product's text, so those requests take 1–2 s.
