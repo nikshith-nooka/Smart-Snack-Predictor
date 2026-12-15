@@ -8,6 +8,9 @@ Mood = Literal["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Cal
 # One allergy or pantry item ("peanuts", "greek yogurt"). Bounded so a request cannot ship a huge regex.
 Allergy = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Item = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+MAX_SEED = 2**31 - 1  # seeds feed numpy's random_state, which takes at most 2**32 - 1
+Seed = Annotated[int, Field(ge=0, le=MAX_SEED)]
+Barcode = Annotated[str, StringConstraints(pattern=r"^\d{4,14}$")]
 
 
 class Nutrients(BaseModel):
@@ -66,7 +69,7 @@ class PredictRequest(BaseModel):
 
 
 class CompareItem(BaseModel):
-    code: str | None = Field(default=None, max_length=32)
+    code: Barcode | None = None
     name: str | None = Field(default=None, max_length=120)
     nutrients: Nutrients | None = None
 
@@ -88,7 +91,7 @@ class RecommendRequest(BaseModel):
     mood: Mood | None = None
     time_of_day: Literal["morning", "afternoon", "evening"] | None = None
     limit: int = Field(default=5, ge=1, le=20)
-    seed: int = Field(default=0, ge=0)
+    seed: Seed = 0
     taste: TasteSignals = Field(default_factory=TasteSignals)
 
 
@@ -100,4 +103,4 @@ class PantryRequest(BaseModel):
 class MoodRequest(BaseModel):
     text: str = Field(min_length=3, max_length=2000)
     profile: Profile = Field(default_factory=Profile)
-    seed: int = Field(default=0, ge=0)
+    seed: Seed = 0
