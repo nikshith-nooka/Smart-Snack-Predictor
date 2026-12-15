@@ -1,5 +1,6 @@
 """Smart Snack Predictor API. Run: uvicorn app.main:app  (from backend/)"""
 import io
+import logging
 import os
 import threading
 import time
@@ -12,15 +13,16 @@ from urllib.parse import urlsplit
 import httpx
 import pandas as pd
 import zxingcpp
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi import Path as Path_
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
 from app.catalogue import (CATEGORIES, CATEGORY_LABELS, COLLECTIONS, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts,
                            ingredients_incomplete, swap_why)
+from app import logs
 from app.kitchen import RECIPES, Kitchen, seasonal_collection, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
 from app.schemas import (MAX_SEED, Allergy, CompareRequest, Diet, Goal, Item, MoodRequest, PantryRequest, PredictRequest,
@@ -40,22 +42,39 @@ PHOTO_CLIENT = httpx.Client(timeout=httpx.Timeout(6.0, connect=3.0), follow_redi
 PHOTO_CACHE = Path(__file__).resolve().parents[1] / "data" / "photo_cache"  # gitignored, like all of data/
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 state: dict = {}
+logs.setup()
+log = logging.getLogger("snack")
+NOT_READY = "The snack service has no data loaded yet. Please try again later."
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # SNACK_DATA_DIR points at another processed-data folder (the tests' small fixture catalogue, a container volume).
     data = Path(os.environ.get("SNACK_DATA_DIR") or PROCESSED)
-    model = NutriScoreModel()
-    cat = Catalogue(model, data)
-    state.update(model=model, mood=MoodModel(), cat=cat, kitchen=Kitchen(model, cat, processed=data))
+    started = time.perf_counter()
+    try:
+        model = NutriScoreModel()
+        cat = Catalogue(model, data)
+        state.update(model=model, mood=MoodModel(), cat=cat, kitchen=Kitchen(model, cat, processed=data))
+    except Exception:  # missing or unreadable data or model files: start anyway, report "degraded" and answer 503
+        log.exception("Could not load the catalogue or models from %s. Build the data (README, Run it) or set "
+                      "SNACK_DATA_DIR to a folder with snacks.parquet, whole_foods.parquet and dishes.parquet.", data)
+        state.clear()
+    else:
+        log.info("Loaded %d products and %d whole foods in %.1f s", len(cat.df), len(cat.foods), time.perf_counter() - started)
     if os.environ.get("SNACK_WARM_VISION") == "1":  # load the photo recogniser in the background, not on the first scan
         threading.Thread(target=warm_recogniser, daemon=True).start()
     yield
     state.clear()
 
 
-app = FastAPI(title="Smart Snack Predictor", lifespan=lifespan)
+def ready(request: Request):
+    """Every API route but /api/health answers 503 while the catalogue is not loaded, instead of crashing with a 500."""
+    if "cat" not in state and request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        raise HTTPException(503, NOT_READY)
+
+
+app = FastAPI(title="Smart Snack Predictor", lifespan=lifespan, dependencies=[Depends(ready)])
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 app.add_middleware(Guard)  # added last, so it is outermost: headers and limits apply to CORS answers too
 install_error_handlers(app)
@@ -150,7 +169,9 @@ def product_swaps(row: pd.Series, diets: list[str], allergies: list[str]) -> lis
 
 @app.get("/api/health")
 def health():
-    """Liveness and what is loaded. No settings, paths or library versions."""
+    """Liveness and what is loaded. No settings, paths or library versions. 503 "degraded" without the data."""
+    if "cat" not in state:
+        return JSONResponse({"status": "degraded", "detail": NOT_READY}, 503)
     cat: Catalogue = state["cat"]
     return {"status": "ok", "products": len(cat.df), "whole_foods": len(cat.foods)}
 
