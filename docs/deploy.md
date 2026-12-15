@@ -119,7 +119,7 @@ Pages sends no custom headers. The build puts the Content Security Policy in a `
 ## Before going live
 
 - Rate limits are counted per client address inside the process. Behind the Spaces or Fly proxy, every client may share the proxy's address, so the limits act as a shared cap. Add the host's own limits if traffic grows (docs/security.md).
-- The product-photo proxy fetches from `images.openfoodfacts.org` with a 3 s connect timeout. When Open Food Facts is slow to answer, photos fall back to the placeholder.
+- The product-photo proxy fetches from `images.openfoodfacts.org` with a 10 s connect timeout and a 6 s read timeout. The page shows a placeholder until a photo arrives; when Open Food Facts cannot be reached, the photo stays a placeholder and the proxy waits 60 s before trying again.
 - TLS and HSTS come from the host (`*.hf.space`, `*.fly.dev` and `github.io` are HTTPS only).
 
 ## Local containers
