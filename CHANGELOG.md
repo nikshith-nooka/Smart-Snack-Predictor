@@ -70,20 +70,25 @@ Offline app.
 
 ## [V2.3] - 2026-12-15
 
-Healthier swaps and collections.
+Search, healthier swaps and collections.
 
 ### Added
+- Query parsing ("without X", "X-free"), spelling fixes from the catalogue's own words, UK/US synonyms and field-weighted matching, with notes on the page saying what was fixed or added.
+- A judged set of 30 queries with written relevance rules. Precision at 10 went from 0.573 to 0.990 ([search_eval.json](backend/ml/reports/search_eval.json)).
 - Healthier swaps on a snack's page and in the Log: up to 3 snacks of the same kind with a strictly better grade that fit the diet and avoid list, each explained with numbers from the data.
 - Collections, each a written rule: High protein grade A, Under 100 kcal, Vegan & nut-free, Lunchbox friendly and Seasonal homemade.
 - A Discover "For you" order that spreads look-alike snacks apart, with a measurement of near-duplicates before and after.
 
 ## [V2.2] - 2026-12-15
 
-Search.
+Faster, more varied recommendations.
 
 ### Added
-- Query parsing ("without X", "X-free"), spelling fixes from the catalogue's own words, UK/US synonyms and field-weighted matching, with notes on the page saying what was fixed or added.
-- A judged set of 30 queries with written relevance rules. Precision at 10 went from 0.573 to 0.990 ([search_eval.json](backend/ml/reports/search_eval.json)).
+- Picks are spread across different kinds of snack instead of near-copies.
+- A recommender evaluation over 360 synthetic profiles ([recs_eval.json](backend/ml/reports/recs_eval.json)), with no rule violations across its requests.
+
+### Changed
+- Recommendations answer in about 0.08 s instead of 0.7–1.1 s.
 
 ## [V2.1] - 2026-12-15
 
@@ -92,7 +97,6 @@ Your taste.
 ### Added
 - Taste learned from what a person saves, logs, opens and marks "not for me", kept per account in the browser and sent with each request. It nudges picks, ideas and Discover's "For you" order and never brings back anything the diet, allergies, avoid list or goals leave out.
 - Settings → Your taste, with a reset for each signal. Snack tiles show a "Because you saved …" line and a "Not for me" button.
-- A recommender evaluation over 360 synthetic profiles ([recs_eval.json](backend/ml/reports/recs_eval.json)).
 
 ## [Stage 1 redesign] - 2026-12-14
 
