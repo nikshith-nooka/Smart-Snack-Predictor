@@ -87,10 +87,12 @@ VISION_LOCK = threading.Lock()
 
 
 def recogniser() -> PhotoRecognizer | None:
-    """Loaded on first use (a few seconds) or at startup with SNACK_WARM_VISION=1; None without the weights."""
+    """Loaded on first use (a few seconds) or at startup with SNACK_WARM_VISION=1; None without the weights or with
+    SNACK_VISION=off (scans then read barcodes only, and say so)."""
     with VISION_LOCK:  # a scan arriving during the background warm-up waits for it instead of loading twice
         if "vision" not in state:
-            state["vision"] = PhotoRecognizer() if PhotoRecognizer.available() else None
+            on = os.environ.get("SNACK_VISION", "").strip().lower() != "off"
+            state["vision"] = PhotoRecognizer() if on and PhotoRecognizer.available() else None
         return state["vision"]
 
 
@@ -432,12 +434,14 @@ def conflicts(row: pd.Series, kind: str, allergies: list[str]) -> list[str]:
 
 
 @app.post("/api/scan", dependencies=[Depends(rate_limit("scan"))])
-async def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_length=20)):
+def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_length=20)):
     """Barcode first (product lookup); otherwise the on-device photo recogniser names the snack.
-    Every card carries allergy_conflicts for the allergies sent with the photo."""
+    Every card carries allergy_conflicts for the allergies sent with the photo. A plain def, so decoding, barcode
+    reading and the recogniser (seconds on its first load) run in the thread pool, not on the event loop that
+    every other request needs."""
     if not (image.content_type or "").startswith("image/"):
         raise HTTPException(415, "We couldn't open that file. Please choose a photo.")
-    data = await image.read(MAX_IMAGE_BYTES + 1)
+    data = image.file.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "That photo is too large. Please use one under 8 MB.")
     try:
