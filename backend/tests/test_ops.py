@@ -54,3 +54,20 @@ def test_small_amounts_keep_enough_precision():
     why = swap_why({"salt": 1.0, "sugars": 0.0}, "D", {"salt": 0.04, "sugars": 0.05}, "B")
     salt = next(f for f in why["facts"] if f["nutrient"] == "salt")
     assert (salt["this"], salt["swap"], salt["text"]) == (1.0, 0.04, "96% less salt")
+
+
+def test_photo_scans_run_off_the_event_loop():
+    """The recogniser takes seconds on its first load; on the event loop that would stall every other request."""
+    import inspect
+    from app import main
+    assert not inspect.iscoroutinefunction(main.scan)
+
+
+def test_snack_vision_off_leaves_scans_to_barcodes(monkeypatch):
+    from app import main
+    monkeypatch.setenv("SNACK_VISION", "off")
+    monkeypatch.delitem(main.state, "vision", raising=False)
+    try:
+        assert main.recogniser() is None
+    finally:
+        main.state.pop("vision", None)  # the next caller loads it as configured
