@@ -3,7 +3,7 @@
 // need the server; snack pages and photos you opened recently, and the last Home picks, are kept by the service worker.
 import { useEffect, useState } from 'react';
 import type { GeneratedSnack, HistoryEntry, LoggedSnack, SavedSnack, TasteEvent } from '../types';
-import { isOffline } from './api';
+import { apiUrl, isOffline } from './api';
 import { snackKey } from './rules';
 
 /** The service worker's cache of snack pages you opened (vite.config.ts, runtimeCaching). */
@@ -64,7 +64,7 @@ export const hasCachedSnackPage = async (code: string, cacheStorage: CacheStorag
     if (!cacheStorage) return false;
     try {
         const cache = await cacheStorage.open(DETAILS_CACHE);
-        return !!(await cache.match(`/api/snacks/${code}`, { ignoreSearch: true }));
+        return !!(await cache.match(apiUrl(`/api/snacks/${code}`), { ignoreSearch: true }));
     } catch {
         return false;
     }
