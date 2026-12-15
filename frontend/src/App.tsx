@@ -23,6 +23,8 @@ const TOP = [
   { to: '/home', label: 'Home' }, { to: '/discover', label: 'Discover' }, { to: '/ideas', label: 'Ideas' },
   { to: '/saved', label: 'Saved' }, { to: '/log', label: 'Log' }, { to: '/more', label: 'More' },
 ];
+// "More" alone doesn't say where a link goes (Lighthouse link-text); screen readers hear "More pages".
+const navText = (label: string) => <>{label}{label === 'More' && <span className="sr-only"> pages</span>}</>;
 const MORE_ROUTES = ['/more', '/ideas', '/journal', '/pantry', '/compare', '/log', '/history', '/stats', '/challenges', '/settings'];
 
 const MainLayout: React.FC = () => {
@@ -42,7 +44,7 @@ const MainLayout: React.FC = () => {
           </Link>
           <nav aria-label="Main" className="flex flex-1 items-center gap-1">
             {TOP.map(t => (
-              <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-full px-4 py-2 text-sm font-semibold transition-colors ${isActive || (t.to === '/more' && inMore && !TOP.some(x => x.to !== '/more' && pathname.startsWith(x.to))) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-sand hover:text-foreground'}`}>{t.label}</NavLink>
+              <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-full px-4 py-2 text-sm font-semibold transition-colors ${isActive || (t.to === '/more' && inMore && !TOP.some(x => x.to !== '/more' && pathname.startsWith(x.to))) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-sand hover:text-foreground'}`}>{navText(t.label)}</NavLink>
             ))}
           </nav>
           <NavLink to="/ideas" className="hidden items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold lg:inline-flex"><SparklesIcon className="h-4 w-4" />Get ideas</NavLink>
@@ -69,7 +71,7 @@ const MainLayout: React.FC = () => {
               }}>
               {({ isActive }) => center
                 ? <span className={`press -mt-7 grid h-16 w-16 place-items-center rounded-full bg-accent text-accent-foreground shadow-float ring-4 ring-background ${isActive ? 'scale-105' : ''}`}><Icon className="h-7 w-7" /></span>
-                : <><span className={`grid h-8 w-12 place-items-center rounded-full transition-colors ${isActive || (to === '/more' && inMore) ? 'bg-primary-soft' : ''}`}><Icon className={`h-5 w-5 ${to === '/saved' && isActive ? 'fill-current' : ''}`} /></span>{label}</>}
+                : <><span className={`grid h-8 w-12 place-items-center rounded-full transition-colors ${isActive || (to === '/more' && inMore) ? 'bg-primary-soft' : ''}`}><Icon className={`h-5 w-5 ${to === '/saved' && isActive ? 'fill-current' : ''}`} /></span>{navText(label)}</>}
             </NavLink>
           ))}
         </div>
@@ -100,7 +102,7 @@ const SetupGate: React.FC = () => {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Routes>
         <Route path="/" element={<PublicOnly><WelcomePage /></PublicOnly>} />
         <Route path="/signup" element={<PublicOnly><AuthPage mode="signup" /></PublicOnly>} />
