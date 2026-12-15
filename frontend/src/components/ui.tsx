@@ -147,8 +147,9 @@ export const GradeScale: React.FC<{ grade: Grade; size?: 'sm' | 'lg' }> = ({ gra
 export const kindLabel = (s: GeneratedSnack) =>
   s.kind === 'recipe' ? 'Homemade recipe' : s.kind === 'estimate' ? 'Typical recipe' : s.kind === 'food' ? 'Everyday food'
     : s.kind === 'pairing' ? 'Pantry pairing' : s.category ? categoryLabel(s.category)
-    // Snacks saved before categories came from the server only carry the Open Food Facts sub-group.
-    : s.subgroup && s.subgroup !== 'unknown' ? categoryLabel(SUBGROUP_CATEGORY[s.subgroup] ?? s.subgroup) : 'Packaged snack';
+    // Snacks saved before categories came from the server only carry the Open Food Facts sub-group. Any other
+    // sub-group ("Offals", "One-dish meals", "Pizza pies and quiches") is Open Food Facts' filing, not a label to show.
+    : s.subgroup && SUBGROUP_CATEGORY[s.subgroup] ? categoryLabel(SUBGROUP_CATEGORY[s.subgroup]) : 'Packaged food';
 
 const SUBGROUP_CATEGORY: Record<string, string> = {
   Sweets: 'sweets', 'Chocolate products': 'chocolate', 'Biscuits and cakes': 'biscuits', Pastries: 'pastries', Nuts: 'nuts',
