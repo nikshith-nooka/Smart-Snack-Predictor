@@ -4,6 +4,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const DAY = 24 * 60 * 60;
 const api = process.env.API_URL || 'http://127.0.0.1:8000';
+// The built app's Content Security Policy, the same one FastAPI sends (APP_CSP in backend/app/security.py; a backend
+// test keeps them equal). The dev server has none: its hot reload needs inline scripts.
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
+  + "connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; "
+  + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const SECURITY_HEADERS = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 
 // No API key and no env injection: the browser only talks to the local backend.
 export default defineConfig({
@@ -13,7 +19,7 @@ export default defineConfig({
     // small runtime caches; the last Home picks are kept too. Search and new suggestions still need the server.
     VitePWA({
       registerType: 'prompt', // the app asks before switching to a new version (UpdatePrompt)
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'theme.js'],
       manifest: {
         name: 'Smart Snack',
         short_name: 'Smart Snack',
@@ -75,5 +81,5 @@ export default defineConfig({
     proxy: { '/api': api },
   },
   // `vite preview` serves the production build (and its service worker) with the same /api proxy.
-  preview: { port: Number(process.env.PORT) || 4173, proxy: { '/api': api } },
+  preview: { port: Number(process.env.PORT) || 4173, proxy: { '/api': api }, headers: SECURITY_HEADERS },
 });
