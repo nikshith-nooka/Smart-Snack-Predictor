@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -9,12 +9,29 @@ const api = process.env.API_URL || 'http://127.0.0.1:8000';
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
   + "connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; "
   + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
-const SECURITY_HEADERS = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
+// Build-time settings for hosting the app away from the API (docs/deploy.md), both optional:
+// BASE_PATH, the sub-path the app is served from (GitHub Pages: /Smart-Snack-Predictor/), default /;
+// VITE_API_URL, the API's origin when it is not the app's own (https://<space>.hf.space), default the same origin.
+const base = `/${(process.env.BASE_PATH || '/').replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
+const apiOrigin = process.env.VITE_API_URL ? new URL(process.env.VITE_API_URL).origin : '';
+// With a separate API origin, the app may fetch from it and show its photos; nothing else changes.
+const PAGE_CSP = apiOrigin ? CSP.replace("connect-src 'self'", `connect-src 'self' ${apiOrigin}`).replace("img-src 'self'", `img-src 'self' ${apiOrigin}`) : CSP;
+const SECURITY_HEADERS = { 'Content-Security-Policy': PAGE_CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 
-// No API key and no env injection: the browser only talks to the local backend.
+// Static hosts such as GitHub Pages send no headers, so the build also carries the policy in a <meta> tag
+// (without frame-ancestors, which browsers ignore there and warn about).
+const cspMeta: Plugin = {
+  name: 'csp-meta',
+  apply: 'build',
+  transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: PAGE_CSP.replace(/; frame-ancestors 'none'$/, '') }, injectTo: 'head-prepend' }],
+};
+
+// No API key: the browser only talks to the snack API.
 export default defineConfig({
+  base,
   plugins: [
     react(),
+    cspMeta,
     // Offline support. The app shell, fonts and icons are precached. Snack pages and photos you opened are kept in
     // small runtime caches; the last Home picks are kept too. Search and new suggestions still need the server.
     VitePWA({
@@ -24,20 +41,20 @@ export default defineConfig({
         name: 'Smart Snack',
         short_name: 'Smart Snack',
         description: 'Snack ideas, health grades and barcode scanning that run on your own computer.',
-        start_url: '/home',
-        scope: '/',
+        start_url: `${base}home`,
+        scope: base,
         display: 'standalone',
         background_color: '#f4f0e7',
         theme_color: '#1f4d3a',
         icons: [
-          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' },
+          { src: `${base}pwa-512x512.png`, sizes: '512x512', type: 'image/png' },
+          { src: `${base}maskable-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,woff2}'],
-        navigateFallback: '/index.html',
+        navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
