@@ -10,7 +10,7 @@ The journey is welcome → create an account, log in or continue as a guest → 
 
 | Feature | How it works |
 |---|---|
-| Accounts | Local accounts kept in the browser: the password is hashed with PBKDF2-SHA-256 (150,000 rounds, Web Crypto) and each account's data lives in its own `localStorage` space. Download my data, log out and delete my account are in Settings. There is no password reset, and nothing is sent to a server. |
+| Accounts | Local accounts kept in the browser: the password is hashed with PBKDF2-SHA-256 (150,000 rounds, Web Crypto) and each account's data is kept under its own `localStorage` keys. The data is not encrypted: the password stops someone opening your account in the app, but anyone with access to the browser profile can read it. Download my data, log out and delete my account are in Settings. There is no password reset, and nothing is sent to a server. |
 | Home | Greeting, search, category chips, a daily homemade idea, today's calories (or an invitation to add body stats), streak and coins, your picks (each with a "Not for me" button, and a line such as "Because you saved Natural Almonds" when your own activity lifted it), rails for your favourite categories, widely sold snacks, recently suggested and saved snacks. |
 | Your taste | Learned from what you save, log, open and mark "not for me", kept per account in the browser and sent with each request (the server stores none of it). It nudges Picked for you, Ideas and Discover's "For you" order towards the categories, brands and name words you favour, and never brings back anything your diet, allergies, avoid list or goals leave out. Settings → Your taste shows what was learned and where it came from, with a reset for each signal and for all of it. Download my data includes it. |
 | Discover | Search by name, brand or ingredient, with spelling fixes ("choclate" → chocolate), UK/US words treated alike (crisps and chips, biscuits and cookies) and "without X" or "X-free" sent through the avoid-list filter. The page says what it fixed or added. Filter by category (homemade or one of 7 packaged groups) or by a collection, sort by best match, grade, protein, fibre, sugar, calories, how widely sold or "For you" (which spreads look-alike snacks apart), and optionally match your diet and avoid list. |
@@ -57,32 +57,35 @@ There is no SQL database. Storage is:
 | `backend/app/kitchen.py` | Recipes, typical-ingredient estimates and USDA foods: name lookup, pantry cover, homemade ideas |
 | `backend/app/models.py` | Nutri-Score and mood models, Shapley explanations, mood keyword layer |
 | `backend/app/vision.py` | Photo recogniser (SigLIP zero-shot) and its snack vocabulary |
+| `backend/app/security.py` | Settings from the environment, rate limits, request size limits, security headers and CSP, the error shape |
 | `backend/ml/` | Offline scripts: download, build datasets and recipes, train, evaluate (`eval_recs.py` checks the recommender; its report is in `ml/reports/`) |
 
 ### API
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/health` | Status, model version, mood labels, catalogue and whole-food counts |
+| GET | `/api/health` | Status and catalogue and whole-food counts (no versions or settings) |
 | GET | `/api/lookup?q=&diet=&allergy=` | Recipe id or any snack name → recipe, estimate, USDA food or product detail, with match quality. 404 when nothing is close |
 | GET | `/api/snacks?q=&limit=` | Search the catalogue |
 | GET | `/api/discover?q=&category=&collection=&month=&sort=&diet=&allergy=&limit=&offset=&seed=&saved=&logged=&viewed=&dismissed=` | Browse: `category` is `homemade` or a packaged group; `collection` is one of `/api/collections`; `sort` is `relevance` (default in the app when there is a query), `best`, `protein`, `fibre`, `less_sugar`, `fewer_calories`, `widely_sold`, `shuffle` or `for_you` (which also reads the taste signals: snack ids, up to 50 each). Returns items, total, categories, sorts, `search` (spelling fixes, synonyms, without-words) and `collection` |
 | GET | `/api/collections?month=` | The collections, each with its rule and count; the seasonal one names its season and produce |
 | GET | `/api/picks?diet=&allergy=&exclude=&goal=&pantry=&time_of_day=&limit=&seed=&saved=&logged=&viewed=&dismissed=` | Home's picks as a GET (so the browser can keep the last answer for offline use), with `generated_at` |
 | GET | `/api/swaps/{id}?diet=&allergy=` | Healthier swaps for a product, recipe or USDA food, with the numbers behind each. 404 for an unknown id |
-| GET | `/api/product-photo/{barcode}` | The product's Open Food Facts front photo, fetched once and cached on disk. 404 when there is none or Open Food Facts can't be reached (then it waits 60 s before trying again) |
+| GET | `/api/product-photo/{barcode}` | The product's Open Food Facts front photo, fetched once and cached on disk. Only `https://images.openfoodfacts.org`, no redirects, 6 s timeout, 2 MB cap, JPEG/PNG/WebP only. 404 when there is none or Open Food Facts can't be reached (then it waits 60 s before trying again) |
 | GET | `/api/snacks/{barcode}?diet=&allergy=` | Product detail: prediction, explanation, alternatives, variations, healthier swaps, allergy conflicts |
 | POST | `/api/predict` | Grade a nutrition label you type in |
 | POST | `/api/compare` | Grade 2–4 barcodes or labels and pick the best |
 | POST | `/api/recommend` | Profile plus craving, activity, mood or time of day, and optional `taste` signals → ranked homemade and packaged snacks, each with a `personal_reason` when taste lifted it |
 | POST | `/api/taste` | Taste signals → what was learned: liked categories, brands and name words (with the snacks they came from) and what to show fewer of |
-| POST | `/api/scan` | Image (8 MB max) plus optional allergies → barcodes → products. With no known barcode: recognised snack, confidence, top 3 guesses. Each card lists allergy conflicts |
+| POST | `/api/scan` | Image (JPEG, PNG, WebP, GIF or BMP; 8 MB and 50 megapixels max) plus optional allergies → barcodes → products. With no known barcode: recognised snack, confidence, top 3 guesses. Each card lists allergy conflicts |
 | POST | `/api/pantry` | Pantry items → covered recipes, then graded pairings |
 | POST | `/api/mood` | Journal text → mood, probabilities, one Healthy snack |
 | GET | `/api/photos/{file}` | Recipe photos (static files) |
 | GET | `/{path}` | The built frontend and its client-side routes (only when `frontend/dist` exists) |
 
 Pydantic rejects bad input with 422. Examples are negative nutrients or nutrients over 100 g, energy over 900 kcal, saturated fat above fat, sugars above carbohydrates, unknown diets or moods, and allergy or ingredient words that are empty or too long (40 and 60 characters). The profile's `exclusions` (ingredients you'd rather skip) filter results exactly like allergies. An unreadable image gets 415, and an image too large to decode safely gets 413.
+
+Every error has the same shape, `{"detail": "<message>", "status": <code>}`, plus `errors: [{field, message}]` on a 422; an unexpected failure is a plain 500 without internals. JSON bodies are capped at 64 KB. Photo scans (20 a minute), search (`/api/snacks`, `/api/discover`, `/api/lookup`: 120) and product photos (600) are rate-limited per client and answer 429 with `Retry-After` past the limit. Responses carry `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a Content Security Policy (strict `'self'` for the built app). The threat model is in [docs/security.md](docs/security.md).
 
 ## Run it
 
@@ -116,7 +119,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000   # http://localhost
 - Without `requirements-vision.txt` or the recogniser weights the app still works. A photo then only reads barcodes.
 - Retraining is optional: `python -m ml.train_nutriscore` and `python -m ml.train_mood` take about a minute each.
 - The offline app (service worker, install prompt) exists only in a production build: 3b, or `npm run build && npm run preview` (preview proxies `/api` to `API_URL`, default `http://127.0.0.1:8000`). `npm run dev` leaves it off.
-- No environment variables are needed. `SNACK_DATA_DIR` points the API at another folder of processed parquet files (the tests use it). `SNACK_WARM_VISION=1` loads the photo recogniser in the background at startup, so the first photo scan is as quick as the rest.
+- No environment variables or `.env` file are needed. The optional settings are listed with their defaults in [`backend/.env.example`](backend/.env.example): `SNACK_DATA_DIR` points the API at another folder of processed parquet files (the tests use it), `SNACK_WARM_VISION=1` loads the photo recogniser in the background at startup so the first photo scan is as quick as the rest, `SNACK_CORS_ORIGINS` sets which other origins may call the API, and `SNACK_RATE_LIMIT_SCAN`, `_SEARCH` and `_PHOTO` set the per-minute limits. To use a file: `cp .env.example .env`, fill in what you change, and start with `uvicorn app.main:app --env-file .env`.
 
 Tests:
 
@@ -257,7 +260,8 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Recipe nutrition per 100 g is estimated by weighing ingredients with USDA portion data (median 11 % off MyPlate's published calories). Recipe allergens are detected from ingredient wording.
 - Pantry matching is keyword-based. Some common foods only match a processed variant (for example fresh eggs → dried egg) because the raw USDA entry lacks sugar or saturated-fat values.
 - Calorie and challenge logic are simple documented rules, not dietary advice. Nothing here is medical advice.
-- Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices.
+- Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices. Their data is stored unencrypted in `localStorage`.
+- Rate limits are per server process and per client address; behind a shared proxy every visitor counts as one. The server's access log (uvicorn's) prints request query strings, which can include diet and allergy choices, to the terminal.
 - The first photo result after startup takes about 1.5 s while the recogniser loads, unless `SNACK_WARM_VISION=1` is set.
 - Taste is a simple weighting of categories, brands and name words, not a model trained on many people. It only knows what you did in this browser.
 - Category rules fix the clear cases; Open Food Facts still files some products oddly (a protein powder can still sit in Chocolate). Snack-only products without a clear name word are still left out.
