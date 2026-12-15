@@ -120,7 +120,7 @@ export interface Nutrition {
 export interface SwapWhy {
   grade: Grade;
   vsGrade: Grade;
-  /** "Grade B vs D, 40% less sugar per 100 g" */
+  /** "Grade B vs D. Per 100 g: 40% less sugar" */
   text: string;
   facts: { nutrient: string; label: string; unit: string; this: number; swap: number; change: number; text: string }[];
   missing: { nutrient: string; label: string; on: 'this' | 'swap' | 'both' }[];
