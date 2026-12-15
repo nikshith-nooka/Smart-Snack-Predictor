@@ -256,13 +256,15 @@ const PAGE = 24;
 /** What the search understood, in words: typo fixes, synonyms, and what it left out. */
 const SearchNote: React.FC<{ notes?: SearchNotes | null }> = ({ notes }) => {
   if (!notes) return null;
-  const fixes = Object.entries(notes.corrected), syns = Object.entries(notes.synonyms);
+  // A misspelt "without" is named on the leaving-out line, not as a word the results are for.
+  const all = Object.entries(notes.corrected), fixes = all.filter(([, f]) => f !== 'without'), syns = Object.entries(notes.synonyms);
+  const readAs = all.filter(([, f]) => f === 'without').map(([typed]) => ` (read "${typed}" as "without")`).join('');
   if (!fixes.length && !syns.length && !notes.without.length && !notes.diets.length) return null;
   return (
     <ul className="mb-3 space-y-1 text-sm text-muted-foreground">
       {fixes.map(([typed, fixed]) => <li key={typed}>Showing results for <strong className="text-foreground">{fixed}</strong> (you typed "{typed}").</li>)}
       {syns.map(([word, other]) => <li key={word}>"{word}" also finds {other.map(o => `"${o}"`).join(' and ')}.</li>)}
-      {notes.without.length > 0 && <li>Leaving out anything that lists {notes.without.join(', ')}, checked like an allergy.</li>}
+      {notes.without.length > 0 && <li>Leaving out anything that lists {notes.without.join(', ')}, checked like an allergy{readAs}.</li>}
       {notes.diets.includes('Gluten-Free') && <li>Only products labelled gluten-free.</li>}
     </ul>
   );
@@ -469,7 +471,7 @@ const RulesNote: React.FC<{ rules: string[] }> = ({ rules }) => rules.length ? (
 
 const num = (v: number, unit: string) => (unit === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10);
 
-/** Healthier swaps, each with its reason in the catalogue's own numbers ("Grade B vs D, 40% less sugar per 100 g"). */
+/** Healthier swaps, each with its reason in the catalogue's own numbers ("Grade B vs D. Per 100 g: 40% less sugar"). */
 const SwapList: React.FC<{ swaps: Swap[]; from: string; onOpen: (s: GeneratedSnack) => void }> = ({ swaps, from, onOpen }) => (
   <Card className="divide-y divide-line/60 p-2">
     {swaps.map(({ snack, why }) => (
@@ -478,7 +480,7 @@ const SwapList: React.FC<{ swaps: Swap[]; from: string; onOpen: (s: GeneratedSna
         <div className="min-w-0 flex-1">
           <button type="button" onClick={() => onOpen(snack)} className="line-clamp-2 text-left font-semibold after:absolute after:inset-0 after:content-['']">{snack.name}</button>
           <p className="text-sm font-medium text-primary">{why.text}</p>
-          {why.facts.length > 0 && <p className="tabular text-xs text-muted-foreground">{why.facts.map(f => `${f.label[0].toUpperCase()}${f.label.slice(1)} ${num(f.swap, f.unit)} ${f.unit} vs ${num(f.this, f.unit)} ${f.unit}`).join(' · ')}</p>}
+          {why.facts.length > 0 && <p className="tabular text-xs text-muted-foreground">Per 100 g: {why.facts.map(f => `${f.label[0].toUpperCase()}${f.label.slice(1)} ${num(f.swap, f.unit)} ${f.unit} vs ${num(f.this, f.unit)} ${f.unit}`).join(' · ')}</p>}
           {why.missing.length > 0 && <p className="text-xs text-muted-foreground">{why.missing.map(m => `${m.label[0].toUpperCase()}${m.label.slice(1)} not listed for ${m.on === 'this' ? from : m.on === 'swap' ? 'this swap' : 'either'}`).join(' · ')}, so it isn't compared.</p>}
         </div>
         <GradeBadge grade={snack.grade} className="h-7 w-7 text-sm" />
@@ -1353,6 +1355,7 @@ export const SettingsPage = () => {
       <Card className="mt-6 p-5 md:p-6">
         <h2 className="font-display text-xl font-semibold">Account and data</h2>
         <p className="mt-1 text-sm text-muted-foreground">{guest ? 'You are using Smart Snack without an account. Your data is kept in this browser.' : `Signed in as ${session?.name} (${session?.email}). Accounts are kept in this browser only.`}</p>
+        <p className="mt-2 text-sm text-muted-foreground">Your password stops someone opening your account in this app. What you save isn't encrypted, though: anyone who can get into this browser's files could read it, so use your own browser profile on a shared computer.</p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Button variant="secondary" onClick={downloadMyData}><DownloadIcon className="h-4 w-4" />Download my data</Button>
           <Button variant="secondary" onClick={() => { logOut(); navigate('/'); }}><LogOutIcon className="h-4 w-4" />{guest ? 'Leave guest mode' : 'Log out'}</Button>
