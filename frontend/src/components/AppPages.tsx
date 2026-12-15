@@ -13,7 +13,7 @@ import {
 import type { CompareInput, DiscoverResult, NutrientInput, TasteFeature } from '../lib/api';
 import { findLocalSnack, hasCachedSnackPage, isSavedEarlier, offlineSnacks, pendingOffline, swapCandidates, useOnline } from '../lib/offline';
 import { InstallCard, OfflineState } from './Offline';
-import { CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
+import { amount, CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
 import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, UserProfile } from '../types';
 import {
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
@@ -308,7 +308,8 @@ export const DiscoverPage = () => {
   useEffect(() => { load(0); }, [q, category, collection, sort, mine, tick, online, JSON.stringify(filters.diets), JSON.stringify(filters.avoid), JSON.stringify(filters.taste)]); // eslint-disable-line react-hooks/exhaustive-deps
   const offline = !online || !!state.offline;
 
-  const Filters = (
+  // Rendered twice (the phone's filter panel and the desktop sidebar), so each copy gets its own field id.
+  const filterPanel = (where: 'panel' | 'side') => (
     <div className="space-y-6">
       <div>
         <h2 className="mb-2 text-sm font-semibold">Category</h2>
@@ -326,8 +327,8 @@ export const DiscoverPage = () => {
         </div>
       )}
       <div>
-        <label htmlFor="sort" className="mb-2 block text-sm font-semibold">Sort by</label>
-        <select id="sort" value={sort} onChange={e => set('sort', e.target.value === (q ? 'relevance' : 'best') ? null : e.target.value)} className={inputClass}>
+        <label htmlFor={`sort-${where}`} className="mb-2 block text-sm font-semibold">Sort by</label>
+        <select id={`sort-${where}`} value={sort} onChange={e => set('sort', e.target.value === (q ? 'relevance' : 'best') ? null : e.target.value)} className={inputClass}>
           {SORTS.filter(s => q || s.value !== 'relevance').map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
         {sort === 'relevance' && <p className="mt-2 text-xs text-muted-foreground">Name matches first, then brand, then ingredients; among equal matches, the better grade.</p>}
@@ -356,11 +357,11 @@ export const DiscoverPage = () => {
 
       <details className="group mt-4 md:hidden">
         <summary className="press inline-flex cursor-pointer list-none items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold"><SlidersIcon className="h-4 w-4" />Filters, collections and sort</summary>
-        <div className="mt-4">{Filters}</div>
+        <div className="mt-4">{filterPanel('panel')}</div>
       </details>
 
       <div className="mt-6 grid gap-8 md:grid-cols-[15rem_1fr]">
-        <aside className="hidden md:block" aria-label="Filters"><Card className="sticky top-24 p-5">{Filters}</Card></aside>
+        <aside className="hidden md:block" aria-label="Filters"><Card className="sticky top-24 p-5">{filterPanel('side')}</Card></aside>
         <div>
           {offline ? <OfflineState online={online} onOpen={s => open(s)} onRetry={online ? () => setTick(t => t + 1) : undefined} what="Search and browsing need a connection." /> : <>
           {meta.collection && (
@@ -469,8 +470,6 @@ const RulesNote: React.FC<{ rules: string[] }> = ({ rules }) => rules.length ? (
 // SNACK DETAIL
 // =================================================================================
 
-const num = (v: number, unit: string) => (unit === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10);
-
 /** Healthier swaps, each with its reason in the catalogue's own numbers ("Grade B vs D. Per 100 g: 40% less sugar"). */
 const SwapList: React.FC<{ swaps: Swap[]; from: string; onOpen: (s: GeneratedSnack) => void }> = ({ swaps, from, onOpen }) => (
   <Card className="divide-y divide-line/60 p-2">
@@ -480,7 +479,7 @@ const SwapList: React.FC<{ swaps: Swap[]; from: string; onOpen: (s: GeneratedSna
         <div className="min-w-0 flex-1">
           <button type="button" onClick={() => onOpen(snack)} className="line-clamp-2 text-left font-semibold after:absolute after:inset-0 after:content-['']">{snack.name}</button>
           <p className="text-sm font-medium text-primary">{why.text}</p>
-          {why.facts.length > 0 && <p className="tabular text-xs text-muted-foreground">Per 100 g: {why.facts.map(f => `${f.label[0].toUpperCase()}${f.label.slice(1)} ${num(f.swap, f.unit)} ${f.unit} vs ${num(f.this, f.unit)} ${f.unit}`).join(' · ')}</p>}
+          {why.facts.length > 0 && <p className="tabular text-xs text-muted-foreground">Per 100 g: {why.facts.map(f => `${f.label[0].toUpperCase()}${f.label.slice(1)} ${amount(f.swap, f.unit)} ${f.unit} vs ${amount(f.this, f.unit)} ${f.unit}`).join(' · ')}</p>}
           {why.missing.length > 0 && <p className="text-xs text-muted-foreground">{why.missing.map(m => `${m.label[0].toUpperCase()}${m.label.slice(1)} not listed for ${m.on === 'this' ? from : m.on === 'swap' ? 'this swap' : 'either'}`).join(' · ')}, so it isn't compared.</p>}
         </div>
         <GradeBadge grade={snack.grade} className="h-7 w-7 text-sm" />
