@@ -1,0 +1,22 @@
+# Local run of the containers: `docker compose up --build`, then open http://localhost:8080.
+# No .env needed. The API is on http://localhost:7860, the app calls it cross-origin, like a GitHub Pages build
+# calling a hosted API. Both ports listen on this machine only.
+services:
+  api:
+    build: ./backend
+    image: smart-snack-api:local
+    ports:
+      - "127.0.0.1:7860:7860"
+    environment:
+      SNACK_CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:7860
+    image: smart-snack-web:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - api
