@@ -106,19 +106,19 @@ Your taste.
 
 ## [Offline rebuild] - 2026-12-10 to 2026-12-14
 
-The original app called a cloud AI service for every result. This rebuild replaced it with a local FastAPI backend and real data.
+The original app sent every request to a hosted third-party service and needed an API key. This rebuild replaced it with a local FastAPI backend and real data.
 
 ### Added
 - Datasets built from Open Food Facts and USDA FoodData Central (`backend/ml`), with a dataset description in [DATASET.md](DATASET.md).
 - A Nutri-Score model (HistGradientBoosting, test accuracy 0.954) and a mood model (TF-IDF and logistic regression on GoEmotions plus a keyword layer), each with a model card.
 - 193 USDA MyPlate Kitchen snack recipes with photos and typical-ingredient estimates, and a pantry matcher.
 - A local photo recogniser (SigLIP, zero-shot) behind barcode reading.
-- A head-to-head comparison script against the original cloud prompts.
+- A head-to-head comparison script against the original hosted service's answers.
 - Backend tests, the README and an architecture diagram.
 
 ### Removed
-- The cloud AI calls and the API key they needed.
+- The calls to the hosted service and the API key they needed.
 
 ## [Initial version] - 2026-10-14
 
-- The first app, generated as a prototype that called a cloud AI service for its suggestions.
+- The first prototype, which got its suggestions from a hosted third-party service.
