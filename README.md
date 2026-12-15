@@ -2,7 +2,80 @@
 
 [![CI](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml)
 
-Snack suggestions, nutrition grades, photo scanning and mood journaling that run on your own machine. There is no API key and no cloud AI service. Every result comes from a trained model, a real nutrition dataset or a written rule, and the app tells you which. Nutrition facts are never invented: when a value is missing, the app says so.
+Know your snack before the first bite. Smart Snack gives every snack a health grade from A to E, suggests snacks that fit your diet and skip what you're allergic to, explains each suggestion with numbers per 100 g, and points to a healthier swap of the same kind. Scan a barcode, search by name, or tell it what you're craving or how you feel.
+
+It runs on your own machine. There is no account on a server, no API key and no outside AI service: suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
+
+![Home on a desktop: today's homemade idea, calories logged today, and snacks picked for you with their grades](docs/screenshots/desktop-home-light.webp)
+
+## Features
+
+- **Health grades for 344,036 packaged snacks** from Open Food Facts, plus USDA whole foods and 193 homemade MyPlate recipes. Each snack page shows the grade, why it got it, nutrition per 100 g, ingredients and allergens.
+- **Snack ideas that fit you**: diet (vegan, vegetarian, gluten-free, keto), allergies and ingredients to avoid are filters, not suggestions. Ideas can follow a craving, an activity, a mood or what's in your pantry.
+- **Healthier swaps** of the same kind with a better grade, explained with the data's own numbers ("Grade C vs D, 55% less salt per 100 g").
+- **Search that forgives typos** ("choclate"), understands UK and US words (crisps and chips) and reads "without palm oil".
+- **Scan** a barcode from a photo, or type it. With the optional photo recogniser installed, a photo of the snack itself works too.
+- **Your taste**: what you save, log and open gently reorders suggestions, never past a better grade, and you can see and reset what it learned.
+- **Works offline** once opened: saved snacks, your log, settings and recently opened snack pages stay available.
+- **Private by design**: your profile, log and accounts stay in your browser. The server keeps no user data and logs no personal details.
+- Light and dark themes, phone and desktop layouts, keyboard and screen-reader friendly.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Welcome screen with three homemade snack photos and their grades](docs/screenshots/desktop-welcome-light.webp) | ![Discover search for "choclate without peanut": the page says it fixed the spelling and left out peanut](docs/screenshots/desktop-discover-light.webp) |
+| ![A snack page's healthier swaps, each with its grade and per-100 g numbers](docs/screenshots/desktop-snack-light.webp) | ![Snack ideas for a crunchy craving while tired](docs/screenshots/desktop-ideas-light.webp) |
+| ![Two snacks compared side by side per 100 g, with the healthiest pick marked](docs/screenshots/desktop-compare-light.webp) | ![A barcode photo scan that found the exact product](docs/screenshots/desktop-scan-light.webp) |
+| ![Settings, Your taste: what the app learned from saved and opened snacks, with resets](docs/screenshots/desktop-taste-light.webp) | ![Home in the dark theme](docs/screenshots/desktop-home-dark.webp) |
+
+| | | | |
+|---|---|---|---|
+| ![Home on a phone](docs/screenshots/phone-home-light.webp) | ![Discover on a phone](docs/screenshots/phone-discover-light.webp) | ![A snack page on a phone, with an allergy alert](docs/screenshots/phone-snack-light.webp) | ![The snack log with a swap idea](docs/screenshots/phone-log-light.webp) |
+| ![Home on a phone, dark theme](docs/screenshots/phone-home-dark.webp) | ![Saved snacks, dark theme](docs/screenshots/phone-saved-dark.webp) | ![A snack page in the dark theme on a desktop](docs/screenshots/desktop-snack-dark.webp) | |
+
+Screenshots are of the real app on the full catalogue (desktop 1440 px wide, phone 390 px), with product photos from Open Food Facts (CC BY-SA).
+
+## Measured, not claimed
+
+Every number below was measured; the details, the method and what each number does not show are in [Results](#results) and the linked reports.
+
+| What | Result | Source |
+|---|---|---|
+| Health grade matches the official Nutri-Score | 95.4 % on 50,373 held-out products (99.1 % within one grade) | [MODEL_CARD_NUTRISCORE.md](MODEL_CARD_NUTRISCORE.md) |
+| Suggestions breaking a diet, allergy or avoid rule | 0 of 3,600 picks over 360 test profiles | [recs_eval.json](backend/ml/reports/recs_eval.json) |
+| Search precision at 10 (30 judged queries) | 0.990, up from 0.573 | [search_eval.json](backend/ml/reports/search_eval.json) |
+| Photo recogniser, Food-101 test set | 91.5 % top-1 | [MODEL_CARD_VISION.md](MODEL_CARD_VISION.md) |
+| Mood from a journal entry, GoEmotions test set | 0.693 accuracy, macro-F1 0.519 (weak on Calm) | [MODEL_CARD_MOOD.md](MODEL_CARD_MOOD.md) |
+| Suggestions request | p50 82 ms, p95 106 ms (in process, idle machine) | [recs_eval.json](backend/ml/reports/recs_eval.json) |
+| Lighthouse, production build | Accessibility 100, Best Practices 100 | [Results](#results) |
+
+## Quick start
+
+**Docker**:
+
+```bash
+docker compose up --build
+# app on http://localhost:8080, API on http://localhost:7860
+```
+
+The API image includes the catalogue when `backend/data/processed` has been built (step 2 of [Run it](#run-it)). Without it the API starts degraded and says which file is missing. To try the images on the 600-product test catalogue instead, as CI does:
+
+```bash
+docker build -t smart-snack-api backend
+docker run --rm -p 7860:7860 -e SNACK_DATA_DIR=/fixtures -v "$PWD/backend/tests/fixtures:/fixtures:ro" smart-snack-api
+```
+
+**Local, with the full catalogue** (about 2.5 GB downloaded once, then everything runs offline): see [Run it](#run-it). The short version:
+
+```bash
+cd backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m ml.download && .venv/bin/python -m ml.build_dataset && .venv/bin/python -m ml.build_recipes
+.venv/bin/uvicorn app.main:app --port 8000
+cd ../frontend && npm install && npm run dev      # http://localhost:5173
+```
+
+**Just to try it, without the download**: start the API on the test catalogue with `SNACK_DATA_DIR=tests/fixtures .venv/bin/uvicorn app.main:app --port 8000` in `backend/`.
 
 ## What it does
 
@@ -28,9 +101,9 @@ The journey is welcome → create an account, log in or continue as a guest → 
 
 ## Architecture
 
-![Architecture: React pages and API client in the browser call the FastAPI app, which uses the catalogue, kitchen, models and photo recogniser, all loaded from files in backend/](docs/architecture.svg)
+![Architecture: the React PWA keeps user data in localStorage and offline copies in service worker caches, and calls the FastAPI app over /api; FastAPI uses the catalogue and search, kitchen, grade and mood models, the optional photo recogniser and the photo proxy, which alone calls Open Food Facts; GitHub Actions builds and scans the Docker images](docs/architecture.svg)
 
-*The browser calls FastAPI over `/api/*`. The backend loads parquet tables, recipe JSON and model files into memory at startup. The photo recogniser loads on the first scan that has no known barcode.*
+*The browser calls FastAPI over `/api/*`. The backend loads parquet tables, recipe JSON and model files into memory at startup. The photo recogniser is optional and loads on the first scan that has no known barcode. The photo proxy is the server's only outbound request. CI runs the tests, the end-to-end suite and the image builds; nothing deploys automatically.*
 
 There is no SQL database. Storage is:
 
@@ -72,13 +145,13 @@ There is no SQL database. Storage is:
 | GET | `/api/collections?month=` | The collections, each with its rule and count; the seasonal one names its season and produce |
 | GET | `/api/picks?diet=&allergy=&exclude=&goal=&pantry=&time_of_day=&limit=&seed=&saved=&logged=&viewed=&dismissed=` | Home's picks as a GET (so the browser can keep the last answer for offline use), with `generated_at` |
 | GET | `/api/swaps/{id}?diet=&allergy=` | Healthier swaps for a product, recipe or USDA food, with the numbers behind each. 404 for an unknown id |
-| GET | `/api/product-photo/{barcode}` | The product's Open Food Facts front photo, fetched once and cached on disk. Only `https://images.openfoodfacts.org`, no redirects, 6 s timeout, 2 MB cap, JPEG/PNG/WebP only. 404 when there is none or Open Food Facts can't be reached (then it waits 60 s before trying again) |
+| GET | `/api/product-photo/{barcode}` | The product's Open Food Facts front photo, fetched once and cached on disk. Only `https://images.openfoodfacts.org`, no redirects, 10 s to connect and 6 s to read, 2 MB cap, JPEG/PNG/WebP only. The app shows a placeholder until the photo arrives. 404 when there is none or Open Food Facts can't be reached (then it waits 60 s before trying again) |
 | GET | `/api/snacks/{barcode}?diet=&allergy=` | Product detail: prediction, explanation, alternatives, variations, healthier swaps, allergy conflicts |
 | POST | `/api/predict` | Grade a nutrition label you type in |
 | POST | `/api/compare` | Grade 2–4 barcodes or labels and pick the best |
 | POST | `/api/recommend` | Profile plus craving, activity, mood or time of day, and optional `taste` signals → ranked homemade and packaged snacks, each with a `personal_reason` when taste lifted it |
 | POST | `/api/taste` | Taste signals → what was learned: liked categories, brands and name words (with the snacks they came from) and what to show fewer of |
-| POST | `/api/scan` | Image (JPEG, PNG, WebP, GIF or BMP; 8 MB and 50 megapixels max) plus optional allergies → barcodes → products. With no known barcode: recognised snack, confidence, top 3 guesses. Each card lists allergy conflicts |
+| POST | `/api/scan` | Image (JPEG, PNG, WebP, GIF or BMP; 8 MB and 50 megapixels max) plus optional allergies → barcodes → products. With no known barcode: recognised snack, confidence, top 3 guesses, or 422 saying photo naming isn't available when the recogniser is not installed or `SNACK_VISION=off`. Each card lists allergy conflicts |
 | POST | `/api/pantry` | Pantry items → covered recipes, then graded pairings |
 | POST | `/api/mood` | Journal text → mood, probabilities, one Healthy snack |
 | GET | `/api/photos/{file}` | Recipe photos (static files) |
@@ -131,6 +204,7 @@ No environment variables or `.env` file are needed. Every setting is optional:
 |---|---|---|
 | `SNACK_DATA_DIR` | `backend/data/processed` | Folder of processed parquet files to load (the tests point it at `tests/fixtures`) |
 | `SNACK_WARM_VISION` | off | `1` loads the photo recogniser in the background at startup, so the first photo scan is as quick as the rest |
+| `SNACK_VISION` | on | `off` never loads the photo recogniser, even when its weights are installed: photo scans read barcodes only and say so (the end-to-end tests use this) |
 | `SNACK_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Other origins allowed to call the API, comma-separated (a hosted frontend's origin) |
 | `SNACK_RATE_LIMIT_SCAN`, `_SEARCH`, `_PHOTO` | 20, 120, 600 | Requests per minute per client address |
 | `PORT` | 7860 | Port of the API in the Docker image (and of `npm run dev`/`preview`, 5173/4173, in the frontend) |
@@ -151,11 +225,34 @@ No `.env` is needed. `backend/Dockerfile` builds the API image (Python 3.12 slim
 ### Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest      # cleaning rules, no leakage, models, every endpoint, recipes, photo scan
+cd backend && .venv/bin/python -m pytest      # cleaning rules, no leakage, models, every endpoint, recipes, photo scan, security
 cd frontend && npx tsc --noEmit && npm test && npm run build   # type check, Vitest, production build
+cd frontend && npm run e2e                    # Playwright journeys, desktop and Pixel 7 (first time: npx playwright install chromium)
 ```
 
-`backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it. GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs three jobs on every push and pull request: backend tests and `pip-audit`; the frontend type check, tests, build and `npm audit --omit=dev --audit-level=high`, with the built `dist` uploaded as an artifact; and a Docker job that builds both images (never pushed), checks that the API container turns healthy on the fixture catalogue, and scans both images with Trivy, failing on fixable HIGH or CRITICAL findings. Dependabot opens grouped weekly updates for pip, npm, GitHub Actions and the Docker base images.
+`backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it.
+
+**End-to-end** ([`frontend/e2e`](frontend/e2e), [`playwright.config.ts`](frontend/playwright.config.ts)): Playwright builds the app, serves it with `vite preview` (with its CSP and service worker) and starts the API on the fixture catalogue. Nothing calls a third party: the photo proxy is pointed at a closed local port, so product photos show their placeholder, and `SNACK_VISION=off`. 15 tests on a 1440 px desktop and 9 of them again on a Pixel 7, each asserting what the person sees, not just that a page loads:
+
+| Journey | What it checks |
+|---|---|
+| Sign-up and setup | A short password is refused; diet, allergy, other allergy and avoid-list answers drive Discover's filter, survive a reload and show in Settings |
+| Discover search | "choclate without peanut" names the spelling fix and the left-out word, returns fewer snacks than "chocolate", and no shown name mentions peanut; "crisps" also finds "chips" |
+| Snack page and swaps | Calories match the API; up to 3 swaps, each with a better grade than E and per-100 g numbers; a swap opens its own page |
+| Saved | Save from the snack page, kept after a reload, shown on Saved and Home; unsave from the tile empties the list |
+| Log and stats | The logged mood and calories appear in the Log, with a better-graded swap idea; Home and Stats count it; deleting empties the log |
+| Your taste | Two saves show in Settings with where each lean came from; Forget resets the count and keeps the saved list |
+| Ideas and journal | Vegan ideas for a craving and mood (the first one's page confirms vegan), kept in History; a stressed journal entry gets one A or B snack |
+| Scan | A barcode photo finds the exact product; a photo without one gets the honest "naming a snack from a photo isn't available" answer, and a typed barcode still works |
+| Compare | Two snacks side by side per 100 g, with the grade A one marked as the healthiest pick |
+| Offline | After one online visit, an offline reload still shows the app, the offline banner, saved snacks, the log and an opened snack page in full; search says it needs a connection |
+| Photos | A slow photo never holds up the page: the placeholder shows until it arrives; a missing one says "No photo" |
+
+Every test fails on a console error, an uncaught page error or a Content Security Policy violation (one shared fixture in `e2e/app.ts`).
+
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs four jobs on every push and pull request: backend tests and `pip-audit`; the frontend type check, tests, build and `npm audit --omit=dev --audit-level=high`, with the built `dist` uploaded as an artifact; the end-to-end suite with a cached Chromium, uploading the Playwright report only when it fails; and a Docker job that builds both images (never pushed), checks that the API container turns healthy on the fixture catalogue, and scans both images with Trivy, failing on fixable HIGH or CRITICAL findings. Dependabot opens grouped weekly updates for pip, npm, GitHub Actions and the Docker base images.
+
+**Dependency audit (V3.0):** `npm audit --omit=dev` (what ships to the browser): 0 vulnerabilities. All npm dependencies, including build and test tools: 4 moderate, all in `glob` and `minimatch` pulled in by `vite-plugin-pwa` at build time (see [docs/security.md](docs/security.md#dependency-audit-v25)). `pip-audit` on `requirements.txt`, on `requirements-vision.txt` and on the installed backend environment: no known vulnerabilities.
 
 ## Results
 
@@ -269,11 +366,16 @@ One set of colour tokens (CSS variables) drives a light and a dark theme, follow
 
 ## Data sources and licences
 
+The repository has no licence file for its own code yet, so all rights are reserved by default. The data and models it uses come with their own terms:
+
+
 - **Open Food Facts:** product data © Open Food Facts contributors, available under the [Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/). Product images are CC BY-SA 3.0 (© Open Food Facts contributors). The derived `snacks.parquet` is a derivative database under the same licence. Product photos are fetched by the backend when first shown and cached locally; they are not committed. Snack pages credit Open Food Facts.
 - **USDA FoodData Central** (SR Legacy and FNDDS): public domain (CC0).
 - **USDA MyPlate Kitchen recipes and photos:** the three welcome-screen photos (`frontend/src/assets/photos/`: Apple Wedges with Pumpkin Almond Butter, Avocado Breakfast Bruschetta, Banana Cocoa Yogurt Pops) are re-encoded copies of MyPlate Kitchen recipe photos. Used with the attribution MyPlate Kitchen's terms require. Every recipe page shows "USDA MyPlate Kitchen", the recipe title and source, "Available at MyPlate.gov/MyPlateKitchen", the access date, and **"Not an endorsement by USDA"**. This project is not affiliated with or endorsed by USDA.
 - **GoEmotions** (mood training data): Apache-2.0.
-- **SigLIP** (`google/siglip-base-patch16-224`, photo recogniser weights): Apache-2.0.
+- **Models in this repository** (`backend/models/nutriscore.joblib`, `mood.joblib`): trained here with scikit-learn (BSD-3-Clause) on the Open Food Facts and GoEmotions data above; the grade model learned from Open Food Facts' Nutri-Score labels, so Open Food Facts is credited for it as well.
+- **SigLIP** (`google/siglip-base-patch16-224`, photo recogniser weights): Apache-2.0. Downloaded by `ml.download_vision`, never committed.
+- **zxing-cpp** (barcode reading): Apache-2.0.
 - **Fonts:** Bricolage Grotesque and Figtree, SIL Open Font License 1.1, bundled through Fontsource.
 
 File versions and checksums are listed in [DATASET.md](DATASET.md).
@@ -288,7 +390,9 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Pantry matching is keyword-based. Some common foods only match a processed variant (for example fresh eggs → dried egg) because the raw USDA entry lacks sugar or saturated-fat values.
 - Calorie and challenge logic are simple documented rules, not dietary advice. Nothing here is medical advice.
 - Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices. Their data is stored unencrypted in `localStorage`.
-- Rate limits are per server process and per client address; behind a shared proxy every visitor counts as one. The server's access log (uvicorn's) prints request query strings, which can include diet and allergy choices, to the terminal.
+- Rate limits are per server process and per client address; behind a shared proxy every visitor counts as one.
+- The API is one process, and its requests are mostly CPU work that queues behind other requests (about 0.1 s each on the test catalogue). It suits one person or a small household, not heavy concurrent traffic.
+- The first product photo from Open Food Facts can take several seconds (a slow TLS handshake from some networks). It is cached on disk afterwards, and the page never waits for it.
 - The first photo result after startup takes about 1.5 s while the recogniser loads, unless `SNACK_WARM_VISION=1` is set.
 - Taste is a simple weighting of categories, brands and name words, not a model trained on many people. It only knows what you did in this browser.
 - Category rules fix the clear cases; Open Food Facts still files some products oddly (a protein powder can still sit in Chocolate). Snack-only products without a clear name word are still left out.
