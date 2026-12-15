@@ -1,0 +1,33 @@
+# Fly.io alternative to Hugging Face Spaces for the API. Committed but unused: nothing deploys it.
+# Steps (account, app name, region) are in docs/deploy.md. Run from the repository root:
+#   fly deploy --config deploy/fly.toml backend
+# Fly builds from backend/ on your machine, so a local data/processed catalogue goes into the image.
+app = "smart-snack-api"          # change to your own app name (fly apps create <name>)
+primary_region = "lhr"
+
+[build]
+  dockerfile = "../backend/Dockerfile"
+
+[env]
+  PORT = "7860"
+  # The GitHub Pages origin that may call the API (no path, no trailing slash).
+  SNACK_CORS_ORIGINS = "https://nikshith-nooka.github.io"
+
+[http_service]
+  internal_port = 7860
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "60s"
+
+# The catalogue takes about 1.8 GB of memory once loaded.
+[[vm]]
+  memory = "2gb"
+  cpus = 1
