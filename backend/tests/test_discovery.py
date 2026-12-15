@@ -93,6 +93,30 @@ def test_synonyms_find_both_words(client, cat, q, syn):
         assert r["search"]["synonyms"].get(q)
 
 
+@pytest.mark.parametrize("q,terms,without,corrected", [
+    ("choclate witout sugar", ["choclate"], ["sugar"], {"witout": "without"}),
+    ("crisps withot palm oil", ["crisps"], ["palm oil"], {"withot": "without"}),
+    ("snacks wihtout milk", [], ["milk"], {"wihtout": "without"}),
+    ("within reach bars", ["within", "reach", "bars"], [], {}),  # a real word near "without" is left alone
+])
+def test_a_misspelt_without_still_leaves_things_out(q, terms, without, corrected):
+    p = parse(q)
+    assert (p.terms, p.without, p.corrected) == (terms, without, corrected)
+
+
+def test_a_typo_a_misspelt_without_and_a_synonym_in_one_query(client, cat):
+    """"choclate biscits witout milk": two spelling fixes, a synonym of a fixed word, and an avoid word, all named."""
+    r = discover(client, q="choclate biscits witout milk", sort="relevance", limit=48)
+    s = r["search"]
+    assert s["corrected"] == {"witout": "without", "choclate": "chocolate", "biscits": "biscuits"}
+    assert s["without"] == ["milk"]
+    right = discover(client, q="chocolate biscuits", allergy=["milk"], sort="relevance", limit=48)
+    assert r["total"] == right["total"] > 0
+    assert [i["code"] for i in r["items"]] == [i["code"] for i in right["items"]]
+    if cat.browse["lname"].str.contains(r"\bcookie").any():
+        assert s["synonyms"].get("biscuits") == ["cookies"]
+
+
 def test_brand_and_ingredient_words_match(client, cat):
     b = cat.browse
     brand = b[b["brand"].str.len() > 3]["brand"].map(lambda x: x.split(",")[0].strip().lower()).value_counts().index[0]
@@ -188,12 +212,12 @@ def test_swap_reasons_use_the_real_numbers():
     this = {"sugars": 20.0, "saturated_fat": 5.0, "salt": 0.9, "energy_kcal": 480.0, "fiber": None, "proteins": 6.0}
     swap = {"sugars": 12.0, "saturated_fat": 4.8, "salt": 0.6, "energy_kcal": 450.0, "fiber": 3.0, "proteins": 6.0}
     why = swap_why(this, "D", swap, "B")
-    assert why["text"] == "Grade B vs D, 40% less sugar and 33% less salt per 100 g"
+    assert why["text"] == "Grade B vs D. Per 100 g: 40% less sugar and 33% less salt"
     assert why["facts"][0] == {"nutrient": "sugars", "label": "sugar", "unit": "g", "this": 20.0, "swap": 12.0, "change": 40, "text": "40% less sugar"}
     assert why["missing"] == [{"nutrient": "fiber", "label": "fibre", "on": "this"}]  # said, not guessed
     assert swap_why(this, "D", {**this, "sugars": 0.0}, "C")["facts"][0]["text"] == "no sugar"
     flat = swap_why(this, "C", this, "B")
-    assert flat["facts"] == [] and "No single nutrient differs by 10%" in flat["text"]
+    assert flat["facts"] == [] and flat["text"] == "Grade B vs C. Per 100 g, no single nutrient differs by 10% or more"
 
 
 def test_swaps_are_better_graded_same_category_and_fit_the_rules(client, cat):
