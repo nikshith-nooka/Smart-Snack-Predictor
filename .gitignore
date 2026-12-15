@@ -40,3 +40,8 @@ backend/models/siglip/
 
 # Archify working files
 .archify/
+
+# Playwright output
+test-results/
+playwright-report/
+blob-report/
