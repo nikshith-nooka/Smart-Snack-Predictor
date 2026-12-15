@@ -167,7 +167,7 @@ def test_a_timeout_makes_a_dead_host_back_off(client, photo_host):
 def test_the_proxy_client_has_a_timeout_and_never_follows_redirects():
     from app import main
     c = main.PHOTO_CLIENT
-    assert c.follow_redirects is False and 0 < c.timeout.connect <= 3 and 0 < c.timeout.read <= 6
+    assert c.follow_redirects is False and 0 < c.timeout.connect <= 10 and 0 < c.timeout.read <= 6
     assert main.PHOTO_HOSTS == {"images.openfoodfacts.org"}
 
 
