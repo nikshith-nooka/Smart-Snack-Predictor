@@ -238,7 +238,12 @@ def allergy_conflicts(row: pd.Series | dict, allergies: list[str]) -> list[str]:
 
 
 def _num(v, unit: str) -> str:
-    return str(int(round(v))) if unit == "kcal" else f"{v:.1f}".rstrip("0").rstrip(".") if v < 10 else str(int(round(v)))
+    """Grams with enough precision that a small amount doesn't read as 0 (0.04, <0.01); calories whole."""
+    if unit == "kcal" or v >= 10:
+        return str(int(round(v)))
+    if 0 < v < 0.005:
+        return "<0.01"
+    return f"{v:.2f}".rstrip("0").rstrip(".") if v < 1 else f"{v:.1f}".rstrip("0").rstrip(".")
 
 
 def swap_why(this: dict, this_grade: str, swap: dict, swap_grade: str) -> dict:
