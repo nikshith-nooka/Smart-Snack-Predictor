@@ -100,6 +100,14 @@ export const timeOfDay = (d = new Date()): 'morning' | 'afternoon' | 'evening' =
     d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening';
 
 /** "Peanuts, milk ,, tree nuts" -> ["Peanuts", "milk", "tree nuts"]: trimmed, no blanks, no repeats (case-insensitive). */
+/** A nutrient amount for display: whole calories; grams to 0.1, or to 0.01 below 1 g so a small amount never reads
+ * as 0 next to a percentage worked out from the real value ("96% less salt": 0.04 g vs 1 g, not 0 g vs 1 g). */
+export const amount = (v: number, unit: string): string => {
+    if (unit === 'kcal') return String(Math.round(v));
+    if (v > 0 && v < 0.005) return '<0.01';
+    return String(Math.round(v * (v < 1 ? 100 : 10)) / (v < 1 ? 100 : 10));
+};
+
 export const parseList = (text: string): string[] =>
     text.split(/[,;\n]/).map(s => s.trim()).filter(Boolean)
         .filter((s, i, all) => all.findIndex(x => x.toLowerCase() === s.toLowerCase()) === i);
