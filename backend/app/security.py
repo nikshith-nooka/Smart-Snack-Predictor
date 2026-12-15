@@ -95,8 +95,9 @@ async def send_json(send, status: int, body: dict):
 
 
 class Guard:
-    """Outermost ASGI middleware: security headers on every response, request body limits, and a plain 500
-    (logged here, never a stack trace in the response) for anything unexpected."""
+    """Outermost ASGI middleware: security headers on every response, request body limits, a plain 500 (logged
+    here, never a stack trace in the response) for anything unexpected, and one log line per request: method,
+    endpoint function, status and time. No path, query string or client address, so nothing personal is logged."""
 
     def __init__(self, app):
         self.app = app
@@ -106,12 +107,12 @@ class Guard:
             return await self.app(scope, receive, send)
         path = scope["path"]
         csp = API_CSP if path.startswith("/api/") else DOCS_CSP if path in ("/docs", "/redoc") else APP_CSP
-        started = False
+        started, status, began = False, 500, time.perf_counter()
 
         async def send_secured(message):
-            nonlocal started
+            nonlocal started, status
             if message["type"] == "http.response.start":
-                started = True
+                started, status = True, message["status"]
                 message = {**message, "headers": [*message.get("headers", []), *HEADERS,
                                                   (b"content-security-policy", csp.encode())]}
             await send(message)
@@ -136,9 +137,18 @@ class Guard:
             if not started:
                 await send_json(send_secured, exc.status_code, error_body(exc.status_code, str(exc.detail)))
         except Exception:
-            log.exception("Unhandled error on %s %s", scope["method"], path)
+            log.exception("Unhandled error on %s %s", scope["method"], endpoint_name(scope))
             if not started:
                 await send_json(send_secured, 500, error_body(500, CRASHED))
+        finally:
+            log.info("request", extra={"method": scope["method"], "endpoint": endpoint_name(scope), "status": status,
+                                       "ms": round(1000 * (time.perf_counter() - began), 1)})
+
+
+def endpoint_name(scope) -> str:
+    """The route's function name (e.g. snack_detail), or the mount name for static files; never the raw path."""
+    endpoint = scope.get("endpoint")
+    return getattr(endpoint, "__name__", None) or type(endpoint).__name__ if endpoint else "none"
 
 
 def install_error_handlers(app):
