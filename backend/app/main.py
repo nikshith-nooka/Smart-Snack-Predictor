@@ -38,7 +38,8 @@ MAX_PHOTO_BYTES = 2 * 1024 * 1024
 # The product-photo proxy only ever fetches from Open Food Facts' image host, over HTTPS, without following redirects.
 PHOTO_HOSTS = {"images.openfoodfacts.org"}
 PHOTO_TYPES = {"image/jpeg": (".jpg", b"\xff\xd8\xff"), "image/png": (".png", b"\x89PNG\r\n\x1a\n"), "image/webp": (".webp", b"RIFF")}
-PHOTO_CLIENT = httpx.Client(timeout=httpx.Timeout(6.0, connect=3.0), follow_redirects=False)
+# Connect covers the TLS handshake, which takes 3.5-6 s to Open Food Facts from some networks; 3 s cut every photo off.
+PHOTO_CLIENT = httpx.Client(timeout=httpx.Timeout(6.0, connect=10.0), follow_redirects=False)
 PHOTO_CACHE = Path(__file__).resolve().parents[1] / "data" / "photo_cache"  # gitignored, like all of data/
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 state: dict = {}
@@ -460,7 +461,8 @@ async def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], 
     if rec is None:
         if codes:
             raise HTTPException(404, f"We read barcode {', '.join(codes)}, but we don't have that product yet.")
-        raise HTTPException(422, "We couldn't find a barcode in that photo. Try a sharper, closer shot, or type the number below.")
+        raise HTTPException(422, "We couldn't find a barcode in that photo, and naming a snack from a photo isn't available "
+                                 "on this server. Try a sharper, closer shot of the barcode, or type the number below.")
     r = rec.predict(img)
     k: Kitchen = state["kitchen"]
 
