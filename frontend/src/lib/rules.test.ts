@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addHistory, addTasteEvent, applySnackToChallenges, classify, dailyCalorieGoal, emptyProfile, hasTaste, healthyStreakDays, labelProblem, normaliseProfile, parseList, snackCalories, splitIngredients, tasteSignals, toggleSaved, weekId, weeklyChallenges, whyThisPick } from './rules';
+import { addHistory, addTasteEvent, amount, applySnackToChallenges, classify, dailyCalorieGoal, emptyProfile, hasTaste, healthyStreakDays, labelProblem, normaliseProfile, parseList, snackCalories, splitIngredients, tasteSignals, toggleSaved, weekId, weeklyChallenges, whyThisPick } from './rules';
 import type { GeneratedSnack, HistoryEntry, LoggedSnack, SnackDetails } from '../types';
 
 const snack = (classification: 'Healthy' | 'Unhealthy', protein = 5): SnackDetails => ({
@@ -12,6 +12,11 @@ const log = (daysAgo: number, c: 'Healthy' | 'Unhealthy', now: Date): LoggedSnac
 };
 
 describe('rules', () => {
+    it('shows small amounts with enough precision to agree with the percentage', () => {
+        // V2.5 review: "96% less salt" sat next to "Salt 0 g vs 1 g" because 0.04 g was rounded to 0.1 g.
+        expect([0, 0.004, 0.04, 0.456, 1.04, 12.34].map(v => amount(v, 'g'))).toEqual(['0', '<0.01', '0.04', '0.46', '1', '12.3']);
+        expect(amount(99.6, 'kcal')).toBe('100');
+    });
     it('maps grades to the binary label', () => {
         expect(['A', 'B', 'C', 'D', 'E'].map(classify)).toEqual(['Healthy', 'Healthy', 'Unhealthy', 'Unhealthy', 'Unhealthy']);
     });
