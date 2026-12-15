@@ -1,0 +1,15 @@
+# Only what the image needs. The processed catalogue is gitignored but goes in when it exists locally;
+# raw downloads, the photo cache, the recogniser weights (fetched with VISION=1), tests and the venv stay out.
+*
+!app/
+!ml/__init__.py
+!ml/download_vision.py
+!models/*.joblib
+!recipes/
+!requirements.txt
+!requirements-vision.txt
+!data/processed/snacks.parquet
+!data/processed/whole_foods.parquet
+!data/processed/dishes.parquet
+**/__pycache__
+**/*.pyc
