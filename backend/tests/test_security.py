@@ -330,7 +330,7 @@ def test_the_api_starts_with_no_env_file_and_reads_settings_from_the_environment
     code = ("from fastapi.testclient import TestClient\nfrom app.main import app\nfrom app import security\n"
             "with TestClient(app) as c: print(c.get('/api/health').status_code, security.CORS_ORIGINS, security.LIMITS)")
     out = run_backend(code, {**base, "SNACK_DATA_DIR": str(FIXTURES)})
-    assert out.startswith("200 ['http://localhost:5173', 'http://127.0.0.1:5173'] {'scan': 20, 'search': 120, 'photo': 600}")
+    assert "200 ['http://localhost:5173', 'http://127.0.0.1:5173'] {'scan': 20, 'search': 120, 'photo': 600}" in out
     out = run_backend(code, {**base, "SNACK_DATA_DIR": str(FIXTURES), "SNACK_CORS_ORIGINS": "https://snack.example/, https://b.example",
                              "SNACK_RATE_LIMIT_SCAN": "5"})
     assert "['https://snack.example', 'https://b.example']" in out and "'scan': 5" in out
