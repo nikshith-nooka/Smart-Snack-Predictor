@@ -204,7 +204,8 @@ def test_scan_errors(client):
     blank = png(Image.new("RGB", (200, 200), "white"))
     saved, state["vision"] = state.get("vision", "unset"), None  # photo recognition not set up
     try:
-        assert client.post("/api/scan", files={"image": ("b.png", blank, "image/png")}).status_code == 422
+        r = client.post("/api/scan", files={"image": ("b.png", blank, "image/png")})
+        assert r.status_code == 422 and "isn't available on this server" in r.json()["detail"]  # says why, honestly
     finally:
         state["vision"] = saved
         if saved == "unset":
