@@ -1,4 +1,4 @@
-// Client for the local FastAPI backend (/api/*). Shapes the server's answers into the app's types.
+// Client for the FastAPI backend (/api/*). Shapes the server's answers into the app's types.
 import type { Category, Collection, GeneratedSnack, Grade, JournalEntry, Mood, Nutrition, PhotoGuess, Prediction, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, SwapWhy, TasteSignals, UserProfile } from '../types';
 import { classify, splitIngredients, timeOfDay } from './rules';
 
@@ -25,6 +25,12 @@ type ApiDetail = ApiSnack & {
 
 export type NutrientInput = Omit<ApiNutrients, 'fiber' | 'fruits_veg_legumes'> & { fiber?: number | null; fruits_veg_legumes?: number | null };
 
+/** Where the API lives, set at build time: VITE_API_URL=https://snack-api.example npm run build. Empty (the default)
+ * means the same origin as the app, which the dev and preview servers proxy and FastAPI serves itself. */
+export const API_URL = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
+/** An API path (/api/...) as a URL the browser can fetch: on the API's own origin when it is hosted elsewhere. */
+export const apiUrl = (path: string) => (path.startsWith('/api/') ? API_URL + path : path);
+
 export const OFFLINE_MESSAGE = "We couldn't reach the snack service. Check it is running, then try again.";
 
 /** The request never reached the server (no connection, or the service is not running). */
@@ -37,7 +43,7 @@ export const isOffline = (e: unknown) => e instanceof OfflineError;
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
     try {
-        res = await fetch(path, init);
+        res = await fetch(apiUrl(path), init);
     } catch {
         throw new OfflineError();
     }
@@ -79,7 +85,7 @@ export const toSnack = (s: ApiSnack): GeneratedSnack => {
         reason: s.reason ?? '',
         code: s.code ?? undefined,
         brand: s.brand || undefined,
-        imageUrl: s.image_url ?? undefined,
+        imageUrl: s.image_url ? apiUrl(s.image_url) : undefined,
         prediction: s.prediction,
         officialGrade: s.official_grade ?? null,
         nutrition: toNutrition(s.nutrients),
