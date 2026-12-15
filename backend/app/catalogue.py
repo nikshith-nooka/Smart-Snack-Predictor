@@ -266,8 +266,9 @@ def swap_why(this: dict, this_grade: str, swap: dict, swap_grade: str) -> dict:
         facts.append({"nutrient": key, "label": label, "unit": unit, "this": round(float(x), 2), "swap": round(float(y), 2),
                       "change": change, "text": short})
     facts = sorted(facts, key=lambda f: -f["change"])[:2]
-    text = f"Grade {swap_grade} vs {this_grade}"
-    text += f", {' and '.join(f['text'] for f in facts)} per 100 g" if facts else ". No single nutrient differs by 10% or more per 100 g"
+    # "Per 100 g" leads, so it reads as covering every number after it and not as a per-pack claim.
+    text = f"Grade {swap_grade} vs {this_grade}. "
+    text += f"Per 100 g: {' and '.join(f['text'] for f in facts)}" if facts else "Per 100 g, no single nutrient differs by 10% or more"
     return {"grade": swap_grade, "vs_grade": this_grade, "facts": facts, "missing": missing, "text": text}
 
 
@@ -526,7 +527,8 @@ class Catalogue:
             df = df[m > 0].assign(match=m[m > 0])
         df = df[self.allowed(list(dict.fromkeys([*diets, *query.diets])), [*allergies, *query.without])[df["pos"].to_numpy()]]
         df = df.drop_duplicates(subset="lname")
-        notes = {**notes, "terms": query.terms, "without": query.without, "diets": query.diets}
+        notes = {**notes, "corrected": {**query.corrected, **notes["corrected"]}, "terms": query.terms, "without": query.without,
+                 "diets": query.diets}
         if sort == "shuffle":
             out = df.sample(frac=1, random_state=seed or 0)
         elif sort == "for_you" and taste:
