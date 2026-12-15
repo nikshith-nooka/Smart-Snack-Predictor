@@ -8,7 +8,8 @@
   close enough (difflib ratio >= CLOSE), and the answer says so ("Showing results for chocolate"). A rare word
   that a few product names misspell ("choclate") also gets the common word's matches (RARE, COMMON).
 - "without X", "free from X", and "no X" or "X-free" for allergens (FREE_WORDS) are not search words: X goes to the avoid list, which is checked exactly
-  like an allergy (name, ingredients, category tags and declared allergens).
+  like an allergy (name, ingredients, category tags and declared allergens). A misspelt "without" ("witout", "withuot")
+  counts too, so "choclate witout sugar" is a spelling fix plus an avoid word, and the answer names both.
 """
 import difflib
 import re
@@ -51,13 +52,24 @@ class Query:
     terms: list[str]
     without: list[str] = field(default_factory=list)
     diets: list[str] = field(default_factory=list)
+    corrected: dict[str, str] = field(default_factory=dict)  # misspelt "without" -> "without"
+
+
+def fix_without(text: str) -> tuple[str, dict[str, str]]:
+    """Words a letter or two away from "without" (difflib ratio >= CLOSE), spelt right, so WITHOUT sees them."""
+    fixed = {}
+    for w in set(re.findall(r"\b[a-z]{5,8}\b", text)):
+        if w != "without" and difflib.SequenceMatcher(None, w, "without").ratio() >= CLOSE:
+            fixed[w] = "without"
+            text = re.sub(rf"\b{w}\b", "without", text)
+    return text, fixed
 
 
 def parse(q: str) -> Query:
     """Split a query into search words and things to leave out: "crisps without palm oil or milk" ->
     terms ["crisps"], without ["palm oil", "milk"]. "nut-free cookies" -> terms ["cookies"], without ["nut"].
     "gluten free crackers" -> terms ["crackers"], diets ["Gluten-Free"]."""
-    text = q.lower().strip()
+    text, corrected = fix_without(q.lower().strip())
     diets = ["Gluten-Free"] if GLUTEN_FREE.search(text) else []
     text = GLUTEN_FREE.sub(" ", text)
     without = []
@@ -70,7 +82,7 @@ def parse(q: str) -> Query:
     terms = [t for t in re.findall(r"[a-z0-9]+", text) if t not in STOPWORDS]
     # An avoid word is bounded like an allergy (40 characters), and a query names at most 5 of them.
     without = [w[:40] for w in dict.fromkeys(re.sub(r"[^a-z0-9 '-]", "", w).strip() for w in without) if w][:5]
-    return Query(q, list(dict.fromkeys(terms)), without, diets)
+    return Query(q, list(dict.fromkeys(terms)), without, diets, corrected)
 
 
 class TextIndex:
@@ -177,8 +189,11 @@ class Matcher:
             missing, rare = not s.any(), self.freq.get(t, 0) < RARE
             if (missing or rare) and (fix := self.correct(t)) and (missing or self.freq[fix] >= COMMON * max(1, self.freq.get(t, 0))):
                 s = np.maximum(s, CORRECTED * self.term_score(fix))
-                for syn in SYNONYMS.get(fix, []):
-                    s = np.maximum(s, CORRECTED * SYNONYM * self.term_score(syn))
+                for syn in SYNONYMS.get(fix, []):  # a typo and a synonym in one word: "biscits" -> biscuits -> cookies
+                    extra = CORRECTED * SYNONYM * self.term_score(syn)
+                    if extra.any():
+                        notes["synonyms"].setdefault(fix, []).append(syn)
+                    s = np.maximum(s, extra)
                 notes["corrected"][t] = fix
             total += s
             ok &= s > 0
