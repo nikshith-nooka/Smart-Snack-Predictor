@@ -57,6 +57,7 @@ There is no SQL database. Storage is:
 | `backend/app/kitchen.py` | Recipes, typical-ingredient estimates and USDA foods: name lookup, pantry cover, homemade ideas |
 | `backend/app/models.py` | Nutri-Score and mood models, Shapley explanations, mood keyword layer |
 | `backend/app/vision.py` | Photo recogniser (SigLIP zero-shot) and its snack vocabulary |
+| `backend/app/logs.py` | JSON log lines on stdout, without client addresses, paths or query strings |
 | `backend/app/security.py` | Settings from the environment, rate limits, request size limits, security headers and CSP, the error shape |
 | `backend/ml/` | Offline scripts: download, build datasets and recipes, train, evaluate (`eval_recs.py` checks the recommender; its report is in `ml/reports/`) |
 
@@ -95,7 +96,7 @@ Requirements: Python 3.12, Node 20+, and about 3 GB of free disk for the raw dat
 # 1. Backend environment
 cd backend
 python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt            # API, models and barcode reading
+.venv/bin/pip install -r requirements-dev.txt        # API, models, barcode reading, plus pytest
 .venv/bin/pip install -r requirements-vision.txt     # optional: photo recogniser (torch, ~2 GB)
 
 # 2. Data and weights (one time; downloads about 2.5 GB, then everything runs offline)
@@ -119,16 +120,42 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000   # http://localhost
 - Without `requirements-vision.txt` or the recogniser weights the app still works. A photo then only reads barcodes.
 - Retraining is optional: `python -m ml.train_nutriscore` and `python -m ml.train_mood` take about a minute each.
 - The offline app (service worker, install prompt) exists only in a production build: 3b, or `npm run build && npm run preview` (preview proxies `/api` to `API_URL`, default `http://127.0.0.1:8000`). `npm run dev` leaves it off.
-- No environment variables or `.env` file are needed. The optional settings are listed with their defaults in [`backend/.env.example`](backend/.env.example): `SNACK_DATA_DIR` points the API at another folder of processed parquet files (the tests use it), `SNACK_WARM_VISION=1` loads the photo recogniser in the background at startup so the first photo scan is as quick as the rest, `SNACK_CORS_ORIGINS` sets which other origins may call the API, and `SNACK_RATE_LIMIT_SCAN`, `_SEARCH` and `_PHOTO` set the per-minute limits. To use a file: `cp .env.example .env`, fill in what you change, and start with `uvicorn app.main:app --env-file .env`.
+- If the catalogue files are missing, the API still starts: `/api/health` answers 503 `{"status": "degraded"}`, the other `/api/*` routes answer 503, and the log says which file is missing.
+- Logs are JSON lines on stdout (`time`, `level`, `logger`, `message`, plus `method`, `endpoint`, `status` and `ms` for each request). They hold no client address, query string, path or request body, so no diet, allergy or snack choice ends up in a log. Uvicorn's own access log is switched off for the same reason.
 
-Tests:
+### Settings
+
+No environment variables or `.env` file are needed. Every setting is optional:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `SNACK_DATA_DIR` | `backend/data/processed` | Folder of processed parquet files to load (the tests point it at `tests/fixtures`) |
+| `SNACK_WARM_VISION` | off | `1` loads the photo recogniser in the background at startup, so the first photo scan is as quick as the rest |
+| `SNACK_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Other origins allowed to call the API, comma-separated (a hosted frontend's origin) |
+| `SNACK_RATE_LIMIT_SCAN`, `_SEARCH`, `_PHOTO` | 20, 120, 600 | Requests per minute per client address |
+| `PORT` | 7860 | Port of the API in the Docker image (and of `npm run dev`/`preview`, 5173/4173, in the frontend) |
+| `API_URL` | `http://127.0.0.1:8000` | Where `npm run dev` and `npm run preview` proxy `/api` |
+| `BASE_PATH` | `/` | Frontend build: the sub-path the app is served from (`/Smart-Snack-Predictor/` on GitHub Pages) |
+| `VITE_API_URL` | empty, same origin | Frontend build: the API's origin when it is hosted elsewhere. Also added to the page's Content Security Policy |
+
+The API settings are listed in [`backend/.env.example`](backend/.env.example). To use a file: `cp .env.example .env`, fill in what you change, and start with `uvicorn app.main:app --env-file .env`.
+
+### Docker
+
+```bash
+docker compose up --build    # API on http://localhost:7860, app on http://localhost:8080; docker compose down to stop
+```
+
+No `.env` is needed. `backend/Dockerfile` builds the API image (Python 3.12 slim, non-root, port `PORT`=7860, health check on `/api/health`). It copies the processed catalogue when `backend/data/processed` exists; without it the API starts degraded. `--build-arg VISION=1` adds the photo recogniser. `frontend/Dockerfile` serves the built app with nginx. Measured on this machine: API image 1.07 GB (278 MB compressed), about 15 s from start to healthy with the full catalogue, about 1.8 GB of memory; web image 116 MB. Hosting steps (GitHub Pages, Hugging Face Spaces, Fly.io) are in [docs/deploy.md](docs/deploy.md). Nothing here deploys automatically.
+
+### Tests
 
 ```bash
 cd backend && .venv/bin/python -m pytest      # cleaning rules, no leakage, models, every endpoint, recipes, photo scan
 cd frontend && npx tsc --noEmit && npm test && npm run build   # type check, Vitest, production build
 ```
 
-`backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it. GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs the backend tests and `pip-audit`, and the frontend type check, tests, build and `npm audit --omit=dev --audit-level=high` on every push and pull request.
+`backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it. GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs three jobs on every push and pull request: backend tests and `pip-audit`; the frontend type check, tests, build and `npm audit --omit=dev --audit-level=high`, with the built `dist` uploaded as an artifact; and a Docker job that builds both images (never pushed), checks that the API container turns healthy on the fixture catalogue, and scans both images with Trivy, failing on fixable HIGH or CRITICAL findings. Dependabot opens grouped weekly updates for pip, npm, GitHub Actions and the Docker base images.
 
 ## Results
 
