@@ -156,17 +156,22 @@ const SUBGROUP_CATEGORY: Record<string, string> = {
   Appetizers: 'crisps', 'Salty and fatty products': 'crisps', 'Dried fruits': 'dried-fruit',
 };
 
-/** The snack's real photo (recipe photo or Open Food Facts pack shot); a quiet placeholder when there is none. */
+/** The snack's real photo (recipe photo or Open Food Facts pack shot). A quiet placeholder shows until it arrives
+ * (a first product photo can take several seconds through the proxy) and stays, saying "No photo", when there is none. */
 export const SnackPhoto: React.FC<{ snack: GeneratedSnack; className?: string; eager?: boolean; small?: boolean }> = ({ snack, className, eager, small }) => {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [snack.imageUrl]);
-  if (snack.imageUrl && !failed) {
-    return <img src={snack.imageUrl} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)}
-      className={cx('h-full w-full bg-sand', snack.kind === 'product' ? 'object-contain p-3' : 'object-cover', className)} />;
-  }
+  // Reset during render when the photo changes (not in an effect, which could undo an onLoad that already fired).
+  const [seen, setSeen] = useState<{ url?: string; state: 'loading' | 'loaded' | 'failed' }>({ url: snack.imageUrl, state: 'loading' });
+  if (seen.url !== snack.imageUrl) setSeen({ url: snack.imageUrl, state: 'loading' });
+  const state = seen.url === snack.imageUrl ? seen.state : 'loading';
+  const setState = (s: 'loaded' | 'failed') => setSeen({ url: snack.imageUrl, state: s });
+  const photo = !!snack.imageUrl && state !== 'failed';
   return (
-    <div className={cx('grid h-full w-full place-items-center bg-sand text-muted-foreground', className)}>
-      <span className="flex flex-col items-center gap-1 text-xs"><LeafIcon className={small ? 'h-5 w-5 opacity-60' : 'h-7 w-7 opacity-60'} /><span className={small ? 'sr-only' : ''}>No photo</span></span>
+    <div className={cx('relative grid h-full w-full place-items-center bg-sand text-muted-foreground', className)} data-photo={photo ? state : 'none'}>
+      {state !== 'loaded' && (
+        <span className="flex flex-col items-center gap-1 text-xs"><LeafIcon className={small ? 'h-5 w-5 opacity-60' : 'h-7 w-7 opacity-60'} />{!photo && <span className={small ? 'sr-only' : ''}>No photo</span>}</span>
+      )}
+      {photo && <img src={snack.imageUrl} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" onLoad={() => setState('loaded')} onError={() => setState('failed')}
+        className={cx('absolute inset-0 h-full w-full transition-opacity duration-300', state === 'loaded' ? 'opacity-100' : 'opacity-0', snack.kind === 'product' ? 'object-contain p-3' : 'object-cover', className)} />}
     </div>
   );
 };
