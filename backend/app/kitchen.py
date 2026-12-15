@@ -287,7 +287,8 @@ class Kitchen:
         if collection == "seasonal" and month:
             df = df[self.in_season(df, seasonal_collection(month)[2])]
         df = df[self.allowed(df, list(dict.fromkeys([*diets, *query.diets])), [*allergies, *query.without])]
-        notes = {**notes, "terms": query.terms, "without": query.without, "diets": query.diets}
+        notes = {**notes, "corrected": {**query.corrected, **notes["corrected"]}, "terms": query.terms, "without": query.without,
+                 "diets": query.diets}
         if sort == "shuffle":
             out = df.sample(frac=1, random_state=seed or 0)
         elif sort == "for_you" and taste:
