@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 import pandas as pd
 import zxingcpp
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi import Path as Path_
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
@@ -22,14 +23,20 @@ from app.catalogue import (CATEGORIES, CATEGORY_LABELS, COLLECTIONS, NUTRIENTS, 
                            ingredients_incomplete, swap_why)
 from app.kitchen import RECIPES, Kitchen, seasonal_collection, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
-from app.schemas import (Allergy, CompareRequest, Diet, Goal, Item, MoodRequest, PantryRequest, PredictRequest, Profile,
-                         RecommendRequest, SnackId, TasteSignals)
+from app.schemas import (MAX_SEED, Allergy, CompareRequest, Diet, Goal, Item, MoodRequest, PantryRequest, PredictRequest,
+                         Profile, RecommendRequest, SnackId, TasteSignals)
+from app.security import CORS_ORIGINS, Guard, install_error_handlers, rate_limit
 from app.taste import Signal, Taste
 from app.vision import SNACKS, PhotoRecognizer
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_IMAGE_PIXELS = 50_000_000  # a 48-megapixel phone photo fits; PIL refuses far larger files on its own
+SCAN_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "GIF", "BMP"}  # MPO: some phones' JPEGs
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
-PHOTO_HOST = "https://images.openfoodfacts.org/"
+# The product-photo proxy only ever fetches from Open Food Facts' image host, over HTTPS, without following redirects.
+PHOTO_HOSTS = {"images.openfoodfacts.org"}
+PHOTO_TYPES = {"image/jpeg": (".jpg", b"\xff\xd8\xff"), "image/png": (".png", b"\x89PNG\r\n\x1a\n"), "image/webp": (".webp", b"RIFF")}
+PHOTO_CLIENT = httpx.Client(timeout=httpx.Timeout(6.0, connect=3.0), follow_redirects=False)
 PHOTO_CACHE = Path(__file__).resolve().parents[1] / "data" / "photo_cache"  # gitignored, like all of data/
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 state: dict = {}
@@ -49,8 +56,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Smart Snack Predictor", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-                   allow_methods=["GET", "POST"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app.add_middleware(Guard)  # added last, so it is outermost: headers and limits apply to CORS answers too
+install_error_handlers(app)
 if (RECIPES / "photos").exists():
     app.mount("/api/photos", StaticFiles(directory=RECIPES / "photos"), name="photos")
 
@@ -99,7 +107,7 @@ def summary(row: pd.Series) -> dict:
     return {
         "code": row["code"], "name": row["name"], "brand": row["brand"],
         # Served through /api/product-photo so the browser never calls Open Food Facts itself.
-        "image_url": f"/api/product-photo/{row['code']}" if str(row["image_url"]).startswith(PHOTO_HOST) else None,
+        "image_url": f"/api/product-photo/{row['code']}" if photo_url_ok(row["image_url"]) else None,
         "subgroup": row["subgroup"], "category": row["category"] or None, "nutrients": nutrients_of(row),
         "serving_g": None if pd.isna(row["serving_g"]) else float(row["serving_g"]),
         "predicted_grade": row["predicted_grade"], "health_score": int(row["health_score"]),
@@ -142,12 +150,12 @@ def product_swaps(row: pd.Series, diets: list[str], allergies: list[str]) -> lis
 
 @app.get("/api/health")
 def health():
+    """Liveness and what is loaded. No settings, paths or library versions."""
     cat: Catalogue = state["cat"]
-    return {"status": "ok", "model_version": state["model"].version, "mood_labels": state["mood"].labels,
-            "products": len(cat.df), "whole_foods": len(cat.foods)}
+    return {"status": "ok", "products": len(cat.df), "whole_foods": len(cat.foods)}
 
 
-@app.get("/api/lookup")
+@app.get("/api/lookup", dependencies=[Depends(rate_limit("search"))])
 def lookup(q: str = Query(min_length=2, max_length=120), diet: list[Diet] = Query([], max_length=5),
            allergy: list[Allergy] = Query([], max_length=20)):
     """Any snack by name (or recipe id): recipes, then the catalogue, then USDA foods."""
@@ -162,7 +170,7 @@ def lookup(q: str = Query(min_length=2, max_length=120), diet: list[Diet] = Quer
     return {**out, "kind": kind, "match": {"query": q, "name": row["name"], "score": round(hit["score"], 3), "exact": exact}}
 
 
-@app.get("/api/snacks")
+@app.get("/api/snacks", dependencies=[Depends(rate_limit("search"))])
 def search(q: str = Query(min_length=2, max_length=80), limit: int = Query(20, ge=1, le=50)):
     return [summary(r) for _, r in state["cat"].search(q, limit).iterrows()]
 
@@ -201,11 +209,11 @@ def collections(month: int = Query(0, ge=0, le=12)):
     return out
 
 
-@app.get("/api/discover")
+@app.get("/api/discover", dependencies=[Depends(rate_limit("search"))])
 def discover(q: str = Query("", max_length=80), category: str = Query("", max_length=20),
              sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle|for_you|relevance)$"),
              diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40),
-             limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0),
+             limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0, le=MAX_SEED),
              collection: str = Query("", max_length=30), month: int = Query(0, ge=0, le=12),
              saved: list[SnackId] = Query([], max_length=50), logged: list[SnackId] = Query([], max_length=50),
              viewed: list[SnackId] = Query([], max_length=50), dismissed: list[SnackId] = Query([], max_length=50)):
@@ -253,29 +261,61 @@ def taste_summary(t: TasteSignals):
     return taste_of(t).summary(CATEGORY_LABELS)
 
 
-@app.get("/api/product-photo/{code}")
+def photo_url_ok(url) -> bool:
+    """An Open Food Facts image URL: https, an allowed host, no port, no user name or password."""
+    try:
+        u = urlsplit(str(url))
+        return u.scheme == "https" and u.hostname in PHOTO_HOSTS and u.port is None and not u.username and not u.password
+    except ValueError:
+        return False
+
+
+def fetch_photo(url: str) -> tuple[bytes, str] | None:
+    """The image at url, or None unless it is a 200 from an allowed host (redirects are not followed), a JPEG, PNG or
+    WebP by both its Content-Type and its first bytes, and at most MAX_PHOTO_BYTES. Read in chunks, so a huge or
+    endless answer is cut off at the cap. Network errors and timeouts raise httpx.HTTPError."""
+    with PHOTO_CLIENT.stream("GET", url) as r:
+        ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        if r.status_code != 200 or ctype not in PHOTO_TYPES or not photo_url_ok(r.url):
+            return None
+        if int(r.headers.get("content-length") or 0) > MAX_PHOTO_BYTES:
+            return None
+        data = bytearray()
+        for chunk in r.iter_bytes():
+            data += chunk
+            if len(data) > MAX_PHOTO_BYTES:
+                return None
+    magic = PHOTO_TYPES[ctype][1]
+    if not data.startswith(magic) or (ctype == "image/webp" and data[8:12] != b"WEBP"):
+        return None
+    return bytes(data), ctype
+
+
+@app.get("/api/product-photo/{code}", dependencies=[Depends(rate_limit("photo"))])
 def product_photo(code: str = Path_(pattern=r"^\d{4,14}$")):
     """The product's Open Food Facts front photo (CC BY-SA), fetched once and kept on disk."""
     row = state["cat"].get(code)
     url = str(row["image_url"]) if row is not None else ""
-    if not url.startswith(PHOTO_HOST):
+    if not photo_url_ok(url):
         raise HTTPException(404, "No photo for this product")
-    cached = PHOTO_CACHE / f"{code}.jpg"
-    if cached.exists():
-        return FileResponse(cached, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+    cache = {"Cache-Control": "public, max-age=604800"}
+    for ctype, (ext, _) in PHOTO_TYPES.items():
+        if (cached := PHOTO_CACHE / f"{code}{ext}").exists():
+            return FileResponse(cached, media_type=ctype, headers=cache)
     if time.monotonic() < state.get("photo_host_down_until", 0):
         raise HTTPException(404, "Photo unavailable right now")
     try:
-        r = httpx.get(url, timeout=6, follow_redirects=False)
+        got = fetch_photo(url)
     except httpx.HTTPError:
         # ponytail: one global back-off; a dead photo host shouldn't tie up a worker per card.
         state["photo_host_down_until"] = time.monotonic() + 60
         raise HTTPException(404, "Photo unavailable right now")
-    if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/") or len(r.content) > MAX_PHOTO_BYTES:
+    if got is None:
         raise HTTPException(404, "Photo unavailable right now")
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    cached.write_bytes(r.content)
-    return Response(r.content, media_type=r.headers["content-type"], headers={"Cache-Control": "public, max-age=604800"})
+    data, ctype = got
+    PHOTO_CACHE.mkdir(parents=True, exist_ok=True)
+    (PHOTO_CACHE / f"{code}{PHOTO_TYPES[ctype][0]}").write_bytes(data)
+    return Response(data, media_type=ctype, headers=cache)
 
 
 @app.post("/api/predict")
@@ -326,7 +366,7 @@ def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=
 def picks(diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=20),
           exclude: list[Item] = Query([], max_length=30), goal: list[Goal] = Query([], max_length=4),
           pantry: list[Item] = Query([], max_length=30), time_of_day: Literal["morning", "afternoon", "evening"] | None = None,
-          limit: int = Query(5, ge=1, le=20), seed: int = Query(0, ge=0),
+          limit: int = Query(5, ge=1, le=20), seed: int = Query(0, ge=0, le=MAX_SEED),
           saved: list[SnackId] = Query([], max_length=50), logged: list[SnackId] = Query([], max_length=50),
           viewed: list[SnackId] = Query([], max_length=50), dismissed: list[SnackId] = Query([], max_length=50)):
     """Today's picks for Home: the same answer as POST /api/recommend, as a GET so the browser can keep the last one
@@ -369,15 +409,21 @@ def conflicts(row: pd.Series, kind: str, allergies: list[str]) -> list[str]:
                               "name": row["name"], "categories": ""}, allergies)
 
 
-@app.post("/api/scan")
+@app.post("/api/scan", dependencies=[Depends(rate_limit("scan"))])
 async def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_length=20)):
     """Barcode first (product lookup); otherwise the on-device photo recogniser names the snack.
     Every card carries allergy_conflicts for the allergies sent with the photo."""
+    if not (image.content_type or "").startswith("image/"):
+        raise HTTPException(415, "We couldn't open that file. Please choose a photo.")
     data = await image.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "That photo is too large. Please use one under 8 MB.")
     try:
         img = Image.open(io.BytesIO(data))
+        if img.format not in SCAN_FORMATS:
+            raise HTTPException(415, "We couldn't open that file. Please choose a JPG, PNG or WebP photo.")
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise HTTPException(413, "That photo has too many pixels. Please use a smaller one.")
         img.load()
     except Image.DecompressionBombError:
         raise HTTPException(413, "That photo has too many pixels. Please use a smaller one.")
