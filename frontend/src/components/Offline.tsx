@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useUser } from '../contexts/AppContext';
 import { CheckCircle2Icon, DownloadIcon, InfoIcon, RefreshIcon, XIcon } from '../constants';
+import { isWaking, onWaking } from '../lib/api';
 import { offlineSnacks, pendingOffline, useOnline } from '../lib/offline';
 import { snackKey } from '../lib/rules';
 import type { GeneratedSnack } from '../types';
@@ -30,6 +31,18 @@ export const OfflineBanner: React.FC = () => {
       {online
         ? 'Back online. Suggestions and search work again.'
         : <>You're offline. Saved snacks, your log, settings and Your taste still work.{pending > 0 && ` ${pending} ${pending === 1 ? 'snack' : 'snacks'} logged offline, kept on this device.`}</>}
+    </div>
+  );
+};
+
+/** While the hosted service starts after a quiet spell: pages keep loading and fill in by themselves. */
+export const WakingBanner: React.FC = () => {
+  const waking = useSyncExternalStore(onWaking, isWaking);
+  const online = useOnline();
+  if (!waking || !online) return null;
+  return (
+    <div role="status" className="sticky top-0 z-50 bg-foreground px-4 py-2 text-center text-sm font-medium text-background md:top-[4.5rem]">
+      Smart Snack is waking up after a quiet spell. This can take a few minutes, and your snacks will load by themselves.
     </div>
   );
 };
