@@ -4,7 +4,7 @@
 
 Know your snack before the first bite. Smart Snack gives every snack a health grade from A to E, suggests snacks that fit your diet and skip what you're allergic to, explains each suggestion with numbers per 100 g, and points to a healthier swap of the same kind. Scan a barcode, search by name, or tell it what you're craving or how you feel.
 
-Run it on your own machine and no outside service sees what you eat. The hosted version at https://smartsnack.nikshith.cv uses Cloudflare for the pages and Hugging Face for the snack service ([what that means for your data](docs/deploy.md#what-the-hosted-version-sees)). Either way there is no account on a server and no API key: suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
+Run it on your own machine and your diet, log, journal and photos stay on it (only product photos are fetched from Open Food Facts, and the optional microphone button uses your browser's own speech service). The hosted version at https://smartsnack.nikshith.cv uses Cloudflare for the pages and Hugging Face for the snack service ([what that means for your data](docs/deploy.md#what-the-hosted-version-sees)). Either way there is no account on a server and no API key: suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
 
 ![Home on a desktop: today's homemade idea, calories logged today, and snacks picked for you with their grades](docs/screenshots/desktop-home-light.webp)
 
@@ -17,8 +17,10 @@ Run it on your own machine and no outside service sees what you eat. The hosted 
 - **Scan** a barcode from a photo, or type it. With the optional photo recogniser installed, a photo of the snack itself works too.
 - **Your taste**: what you save, log and open gently reorders suggestions, never past a better grade, and you can see and reset what it learned.
 - **Works offline** once opened: saved snacks, your log, settings and recently opened snack pages stay available.
-- **Private by design**: your profile, log and accounts stay in your browser. The server keeps no user data and logs no personal details.
+- **Private by design**: your accounts, log and settings are kept in your browser. What a request needs (diet, allergies, snack ids, journal text, a scanned photo) is sent with it, and the API neither keeps nor logs it.
 - Light and dark themes, phone and desktop layouts, keyboard and screen-reader friendly.
+
+**Built with:** React 19, TypeScript, Vite and Tailwind; FastAPI, pandas and scikit-learn on Python 3.12; SigLIP (PyTorch, Transformers) for photos and zxing-cpp for barcodes; Cloudflare Workers and a Hugging Face Space for the live app; pytest, Vitest and Playwright for tests.
 
 ## Screenshots
 
@@ -101,14 +103,18 @@ The journey is welcome → create an account, log in or continue as a guest → 
 
 ## Architecture
 
-![Architecture: the React PWA keeps user data in localStorage and offline copies in service worker caches, and calls the FastAPI app over /api; FastAPI uses the catalogue and search, kitchen, grade and mood models, the optional photo recogniser and the photo proxy, which alone calls Open Food Facts; GitHub Actions builds and scans the Docker images](docs/architecture.svg)
+![Live architecture: the React PWA keeps user data in browser storage and calls a Cloudflare Worker over HTTPS; the Worker serves the pages, caches photos and passes /api/* with a secret to a Hugging Face Space, whose front checks the secret before the FastAPI app uses the catalogue and recipes, the grade and mood models and the photo recogniser, and fetches product photos from Open Food Facts](docs/architecture.svg)
 
-*The browser calls FastAPI over `/api/*`. The backend loads parquet tables, recipe JSON and model files into memory at startup. The photo recogniser is optional and loads on the first scan that has no known barcode. The photo proxy is the server's only outbound request. CI runs the tests, the end-to-end suite and the image builds; nothing deploys automatically.*
+*The live app. On your own computer there is no Cloudflare and no secret: the browser calls the same FastAPI app directly over `/api/*`. The backend loads parquet tables, recipe JSON and model files into memory at startup. The photo recogniser is optional locally and loads on the first scan that has no known barcode. Product photos are the API's only outbound request. CI runs the tests, the end-to-end suite and the image builds; nothing deploys automatically.*
 
-There is no SQL database. Storage is:
+One request, from tapping **Show me ideas** to the answer:
+
+![Request flow: the app posts diet, allergies, craving, mood and taste to the Cloudflare Worker, which adds the secret and a scrambled visitor id; the Space front checks the secret; FastAPI checks the input and the rate limit, the catalogue filters and ranks, the grade model grades each pick with reasons, and the answer returns without being stored; if the Space is asleep the Worker answers 503 and the app tries again every 5 seconds](docs/request-flow.svg)
+
+There is no SQL database, so there are no migrations. Storage is:
 
 - **Server:** files under `backend/`, read into pandas when the API starts. These are `data/processed/*.parquet` (Open Food Facts snacks, USDA SR Legacy whole foods, USDA FNDDS dishes), `recipes/recipes.json`, `estimates.json` and `photos/`, and `models/*.joblib` plus the `models/siglip/` weights.
-- **Browser:** `localStorage` holds the accounts (name, email, salted password hash) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
+- **Browser:** `localStorage` holds the accounts (name, email, salted password hash) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. **Delete my account** (or **Clear guest data**) removes all of it, and the offline copies too. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
 - **Photo cache:** Open Food Facts product photos are fetched by the backend the first time they are shown and kept in `backend/data/photo_cache/` (gitignored), so the browser never calls Open Food Facts directly.
 
 | Path | Contents |
@@ -132,6 +138,9 @@ There is no SQL database. Storage is:
 | `backend/app/vision.py` | Photo recogniser (SigLIP zero-shot) and its snack vocabulary |
 | `backend/app/logs.py` | JSON log lines on stdout, without client addresses, paths or query strings |
 | `backend/app/security.py` | Settings from the environment, rate limits, request size limits, security headers and CSP, the error shape |
+| `cloudflare/` | The live site's Worker (pages, `/api/*` pass-through, photo cache) and its build script |
+| `deploy/huggingface/` | The live API's Space: start-up file, packages, publish script |
+| `docs/` | Hosting guide, security notes, diagrams, screenshots |
 | `backend/ml/` | Offline scripts: download, build datasets and recipes, train, evaluate (`eval_recs.py` checks the recommender; its report is in `ml/reports/`) |
 
 ### API
@@ -157,9 +166,9 @@ There is no SQL database. Storage is:
 | GET | `/api/photos/{file}` | Recipe photos (static files) |
 | GET | `/{path}` | The built frontend and its client-side routes (only when `frontend/dist` exists) |
 
-Pydantic rejects bad input with 422. Examples are negative nutrients or nutrients over 100 g, energy over 900 kcal, saturated fat above fat, sugars above carbohydrates, unknown diets or moods, and allergy or ingredient words that are empty or too long (40 and 60 characters). The profile's `exclusions` (ingredients you'd rather skip) filter results exactly like allergies. An unreadable image gets 415, and an image too large to decode safely gets 413.
+Pydantic rejects bad input with 422. Examples are negative nutrients or nutrients over 100 g, energy over 900 kcal, saturated fat above fat, sugars above carbohydrates, unknown diets or moods, and allergy or ingredient words that are empty or too long (40 and 60 characters, at most 20 and 30 words; the `allergy` parameter of the GET routes and `/api/scan` takes both lists together, 50 words of up to 60 characters). The profile's `exclusions` (ingredients you'd rather skip) filter results exactly like allergies. An unreadable image gets 415, and an image too large to decode safely gets 413.
 
-Every error has the same shape, `{"detail": "<message>", "status": <code>}`, plus `errors: [{field, message}]` on a 422; an unexpected failure is a plain 500 without internals. JSON bodies are capped at 64 KB. Photo scans (20 a minute), search (`/api/snacks`, `/api/discover`, `/api/lookup`: 120) and product photos (600) are rate-limited per client and answer 429 with `Retry-After` past the limit. Responses carry `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a Content Security Policy (strict `'self'` for the built app). The threat model is in [docs/security.md](docs/security.md).
+Every error has the same shape, `{"detail": "<message>", "status": <code>}`, plus `errors: [{field, message}]` on a 422; an unexpected failure is a plain 500 without internals. JSON bodies are capped at 64 KB. Photo scans (20 a minute), everything that searches or ranks the catalogue (all other routes except `/api/health`, `/api/predict`, `/api/taste` and recipe photos: 120 together) and product photos (600) are rate-limited per client and answer 429 with `Retry-After` past the limit. Responses carry `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a Content Security Policy (strict `'self'` for the built app). The threat model is in [docs/security.md](docs/security.md).
 
 ## Run it
 
@@ -207,6 +216,8 @@ No environment variables or `.env` file are needed. Every setting is optional:
 | `SNACK_VISION` | on | `off` never loads the photo recogniser, even when its weights are installed: photo scans read barcodes only and say so (the end-to-end tests use this) |
 | `SNACK_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Other origins allowed to call the API, comma-separated (a hosted frontend's origin) |
 | `SNACK_RATE_LIMIT_SCAN`, `_SEARCH`, `_PHOTO` | 20, 120, 600 | Requests per minute per client address |
+| `SNACK_PROXY_SECRET` | empty | Live hosting only, never in a file: the shared password between the Cloudflare Worker and the Space. `deploy/huggingface/publish.py --new-secret` makes it and shows it nowhere. Without it the Space answers anyone |
+| `GEMINI_API_KEY` | empty | Only for the optional comparison script `ml.compare_gemini`. The app never reads it |
 | `PORT` | 7860 | Port of the API in the Docker image (and of `npm run dev`/`preview`, 5173/4173, in the frontend) |
 | `API_URL` | `http://127.0.0.1:8000` | Where `npm run dev` and `npm run preview` proxy `/api` |
 | `BASE_PATH` | `/` | Frontend build: the sub-path the app is served from (`/Smart-Snack-Predictor/` on GitHub Pages) |
@@ -220,7 +231,11 @@ The API settings are listed in [`backend/.env.example`](backend/.env.example). T
 docker compose up --build    # API on http://localhost:7860, app on http://localhost:8080; docker compose down to stop
 ```
 
-No `.env` is needed. `backend/Dockerfile` builds the API image (Python 3.12 slim, non-root, port `PORT`=7860, health check on `/api/health`). It copies the processed catalogue when `backend/data/processed` exists; without it the API starts degraded. `--build-arg VISION=1` adds the photo recogniser. `frontend/Dockerfile` serves the built app with nginx. Measured on this machine: API image 1.07 GB (278 MB compressed), about 15 s from start to healthy with the full catalogue, about 1.8 GB of memory; web image 116 MB. Hosting steps (GitHub Pages, Hugging Face Spaces, Fly.io) are in [docs/deploy.md](docs/deploy.md). Nothing here deploys automatically.
+No `.env` is needed. `backend/Dockerfile` builds the API image (Python 3.12 slim, non-root, port `PORT`=7860, health check on `/api/health`). It copies the processed catalogue when `backend/data/processed` exists; without it the API starts degraded. `--build-arg VISION=1` adds the photo recogniser. `frontend/Dockerfile` serves the built app with nginx. Measured on this machine: API image 1.07 GB (278 MB compressed), about 15 s from start to healthy with the full catalogue, about 1.8 GB of memory; web image 116 MB. Nothing here deploys automatically.
+
+### Deployment
+
+The live app is published by hand: `npm run deploy` in `frontend/` for the pages and the Worker ([cloudflare/README.md](cloudflare/README.md)), and `publish.py` for the API ([deploy/huggingface/README.md](deploy/huggingface/README.md)). [docs/deploy.md](docs/deploy.md) says what the hosts see and covers the other options (GitHub Pages, a Docker Space, Fly.io), which are not in use.
 
 ### Tests
 
@@ -232,7 +247,7 @@ cd frontend && npm run e2e                    # Playwright journeys, desktop and
 
 `backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it.
 
-**End-to-end** ([`frontend/e2e`](frontend/e2e), [`playwright.config.ts`](frontend/playwright.config.ts)): Playwright builds the app, serves it with `vite preview` (with its CSP and service worker) and starts the API on the fixture catalogue. Nothing calls a third party: the photo proxy is pointed at a closed local port, so product photos show their placeholder, and `SNACK_VISION=off`. 15 tests on a 1440 px desktop and 9 of them again on a Pixel 7, each asserting what the person sees, not just that a page loads:
+**End-to-end** ([`frontend/e2e`](frontend/e2e), [`playwright.config.ts`](frontend/playwright.config.ts)): Playwright builds the app, serves it with `vite preview` (with its CSP and service worker) and starts the API on the fixture catalogue. Nothing calls a third party: the photo proxy is pointed at a closed local port, so product photos show their placeholder, and `SNACK_VISION=off`. 16 tests on a 1440 px desktop and 9 of them again on a Pixel 7, each asserting what the person sees, not just that a page loads:
 
 | Journey | What it checks |
 |---|---|
@@ -246,13 +261,16 @@ cd frontend && npm run e2e                    # Playwright journeys, desktop and
 | Scan | A barcode photo finds the exact product; a photo without one gets the honest "naming a snack from a photo isn't available" answer, and a typed barcode still works |
 | Compare | Two snacks side by side per 100 g, with the grade A one marked as the healthiest pick |
 | Offline | After one online visit, an offline reload still shows the app, the offline banner, saved snacks, the log and an opened snack page in full; search says it needs a connection |
+| Deleting data | Clear guest data also deletes the offline copies, whose addresses hold the diet and allergies |
 | Photos | A slow photo never holds up the page: the placeholder shows until it arrives; a missing one says "No photo" |
 
 Every test fails on a console error, an uncaught page error or a Content Security Policy violation (one shared fixture in `e2e/app.ts`).
 
 GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs four jobs on every push and pull request: backend tests and `pip-audit`; the frontend type check, tests, build and `npm audit --omit=dev --audit-level=high`, with the built `dist` uploaded as an artifact; the end-to-end suite with a cached Chromium, uploading the Playwright report only when it fails; and a Docker job that builds both images (never pushed), checks that the API container turns healthy on the fixture catalogue, and scans both images with Trivy, failing on fixable HIGH or CRITICAL findings. Dependabot opens grouped weekly updates for pip, npm, GitHub Actions and the Docker base images.
 
-**Dependency audit (V3.0):** `npm audit --omit=dev` (what ships to the browser): 0 vulnerabilities. All npm dependencies, including build and test tools: 4 moderate, all in `glob` and `minimatch` pulled in by `vite-plugin-pwa` at build time (see [docs/security.md](docs/security.md#dependency-audit-v25)). `pip-audit` on `requirements.txt`, on `requirements-vision.txt` and on the installed backend environment: no known vulnerabilities.
+**Dependency audit (17 December 2026):** `npm audit --omit=dev` (what ships to the browser): 0 vulnerabilities. All npm dependencies, including build and test tools: 4 moderate, all in `glob` and `minimatch` pulled in by `vite-plugin-pwa` at build time (see [docs/security.md](docs/security.md#dependency-audit-v25)). `pip-audit` on `requirements.txt`, `requirements-vision.txt` and the Space's `requirements.txt`, each with everything it pulls in: no known vulnerabilities.
+
+**Last full check (17 December 2026):** the test commands above and both Docker images were run on this version. Not run again: the data downloads and builds (step 2 of [Run it](#run-it)), training, the evaluation scripts, the `VISION=1` image and the publish commands.
 
 ## Results
 
@@ -390,7 +408,8 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Pantry matching is keyword-based. Some common foods only match a processed variant (for example fresh eggs → dried egg) because the raw USDA entry lacks sugar or saturated-fat values.
 - Calorie and challenge logic are simple documented rules, not dietary advice. Nothing here is medical advice.
 - Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices. Their data is stored unencrypted in `localStorage`.
-- Rate limits are per server process and per client address; behind a shared proxy every visitor counts as one.
+- Rate limits are per server process and per client address. The live app's Worker sends a scrambled id for each visitor, so they work there; behind any other shared proxy every visitor counts as one.
+- The live API sleeps after about two days without visitors, and waking it takes a few minutes.
 - The API is one process, and its requests are mostly CPU work that queues behind other requests (about 0.1 s each on the test catalogue). It suits one person or a small household, not heavy concurrent traffic.
 - The first product photo from Open Food Facts can take several seconds (a slow TLS handshake from some networks). It is cached on disk afterwards, and the page never waits for it.
 - The first photo result after startup takes about 1.5 s while the recogniser loads, unless `SNACK_WARM_VISION=1` is set.
@@ -398,3 +417,10 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Category rules fix the clear cases; Open Food Facts still files some products oddly (a protein powder can still sit in Chocolate). Snack-only products without a clear name word are still left out.
 - Search spelling fixes come from the catalogue's own words, so a typo closer to another real word is fixed to that word, and the page says so. Precision was judged by written name rules, not by people.
 - Offline mode needs the app to have been opened online once, and the install prompt only appears in browsers that offer it (Chrome, Edge, Android). Safari users add it from the share menu.
+
+## Future work
+
+- Move the frontend to Tailwind 4, Vite 8 and TypeScript 7 (the open Dependabot update doesn't build without it).
+- Retrain both scikit-learn models when moving to scikit-learn 1.10: the saved files load there, with a version warning.
+- A mood model with better training data for Calm and Tired.
+- Accounts on a server, if sync between devices is ever wanted.
