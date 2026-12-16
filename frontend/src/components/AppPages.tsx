@@ -13,7 +13,7 @@ import {
 import type { CompareInput, DiscoverResult, NutrientInput, TasteFeature } from '../lib/api';
 import { findLocalSnack, hasCachedSnackPage, isSavedEarlier, offlineSnacks, pendingOffline, swapCandidates, useOnline } from '../lib/offline';
 import { InstallCard, OfflineState } from './Offline';
-import { amount, CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
+import { amount, avoidProblem, CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
 import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, UserProfile } from '../types';
 import {
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
@@ -938,6 +938,8 @@ export const PantryPage = () => {
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     const v = item.trim();
+    if (items.length >= 30) { setError('Your pantry holds up to 30 items. Remove one to add another.'); return; } // the server's limit
+    setError('');
     if (v && !items.some(x => x.toLowerCase() === v.toLowerCase())) updatePantry([...items, v]);
     setItem('');
   };
@@ -1313,6 +1315,7 @@ export const SettingsPage = () => {
   const { hash } = useLocation();
   useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [hash]);
 
+  const invalid = !!(avoidProblem('allergies', draft.allergies) || avoidProblem('exclusions', draft.exclusions));
   const save = (e: React.FormEvent) => { e.preventDefault(); setProfile(draft); toast('Settings saved. New ideas use them now.'); };
 
   return (
@@ -1332,7 +1335,7 @@ export const SettingsPage = () => {
           </div>
         </Card>
         <div className="sticky bottom-[5.5rem] z-20 flex gap-3 md:bottom-4">
-          <Button type="submit" size="lg" disabled={!dirty} className="shadow-float">{dirty ? 'Save changes' : 'All changes saved'}</Button>
+          <Button type="submit" size="lg" disabled={!dirty || invalid} className="shadow-float">{dirty ? 'Save changes' : 'All changes saved'}</Button>
           {dirty && <Button variant="secondary" size="lg" onClick={() => setDraft(profile!)}>Undo</Button>}
         </div>
       </form>
@@ -1347,7 +1350,7 @@ export const SettingsPage = () => {
 
       <Card className="mt-6 p-5 md:p-6" id="offline">
         <h2 className="font-display text-xl font-semibold">App and offline</h2>
-        <p className="mb-3 mt-1 text-sm text-muted-foreground">Without a connection, your saved snacks, history, log, settings and Your taste keep working, because they live in this browser. Snack pages and photos you opened recently stay viewable. New suggestions, search and photo scans need Smart Snack's server. Your diet, allergies and the snacks you save or open are sent with each request so suggestions fit you, and aren't kept there.</p>
+        <p className="mb-3 mt-1 text-sm text-muted-foreground">Without a connection, your saved snacks, history, log, settings and Your taste keep working, because they live in this browser. Snack pages and photos you opened recently stay viewable. New suggestions, search and photo scans need Smart Snack's server. Your diet, allergies, goals, pantry and the snacks you save, open or log are sent with requests so suggestions fit you, and aren't kept there. So are journal entries and scanned photos when you use those pages.</p>
         <InstallCard always />
       </Card>
 
