@@ -30,13 +30,13 @@ This is a personal project maintained in spare time, so these are aims, not guar
 
 ## Scope
 
-In scope: the FastAPI backend (`backend/app`), the React app (`frontend/src`), the Dockerfiles and `docker-compose.yml`, and the CI workflow.
+In scope: the FastAPI backend (`backend/app`), the React app (`frontend/src`), the Dockerfiles and `docker-compose.yml`, the CI workflow, and the live app at https://smartsnack.nikshith.cv (`cloudflare/`, `deploy/huggingface/`). Please test against a copy on your own computer, not the live app: it runs on small free plans.
 
 Out of scope:
 
 - Data stored in the browser. Accounts and everything a person saves live unencrypted in `localStorage` by design, and the app says so. Reading them needs access to the browser profile.
 - The accuracy of nutrition data from Open Food Facts or USDA, and the allergy filter, which is best-effort and says so. Please report wrong data to [Open Food Facts](https://world.openfoodfacts.org/) directly.
-- Deployments run by someone else. There is no official hosted instance.
+- Deployments run by someone else.
 - Denial of service that needs more traffic than the documented rate limits allow.
 
 The threat model, the trust boundaries and how each risk is handled are in [docs/security.md](docs/security.md).
