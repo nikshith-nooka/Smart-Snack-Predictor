@@ -40,7 +40,7 @@ export default defineConfig({
       manifest: {
         name: 'Smart Snack',
         short_name: 'Smart Snack',
-        description: 'Snack ideas, health grades and barcode scanning that run on your own computer.',
+        description: 'Snack ideas, health grades and barcode scanning, with the facts behind every grade.',
         start_url: `${base}home`,
         scope: base,
         display: 'standalone',
