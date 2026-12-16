@@ -2,6 +2,17 @@
 
 All notable changes to Smart Snack Predictor. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project has no tagged releases yet, so each section is a milestone on the `dev` branch, newest first. Measured numbers are in the [README](README.md#results) and the reports it links to.
 
+## [Hosted] - 2026-12-16
+
+Live at https://smartsnack.nikshith.cv on free plans: Cloudflare for the pages, a Hugging Face ZeroGPU Space for the API.
+
+### Added
+- `cloudflare/` and `deploy/huggingface/`: everything needed to publish both halves by hand, with guides.
+- A "waking up" notice while the free service starts after a quiet spell. Pages then load by themselves.
+
+### Changed
+- Wording about where data goes is now true for the hosted version too: requests and photos go to Smart Snack's server and aren't kept there. `docs/deploy.md` says exactly what the hosts see.
+
 ## [V3.0] - 2026-12-15
 
 End-to-end tests, documentation and release readiness.
