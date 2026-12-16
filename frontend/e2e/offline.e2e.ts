@@ -43,3 +43,22 @@ test('after a first visit, the app reloads offline with its shell, saved snacks,
   await context.setOffline(false);
   await expect(page.getByText('Back online. Suggestions and search work again.')).toBeVisible();
 });
+
+test('deleting your data also deletes the offline copies, whose addresses hold your allergies', async ({ page }) => {
+  await startAsGuest(page);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Peanuts', exact: true }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const kept = () => page.evaluate(async () => (await Promise.all((await caches.keys()).map(async k =>
+    (await (await caches.open(k)).keys()).map(r => r.url)))).flat().filter(u => u.includes('Peanuts')).length);
+  await page.goto('/home');
+  await page.goto(`/snack/${PATTIE.code}`);
+  await expect.poll(kept).toBe(2); // the last Home picks and the snack page
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Clear guest data' }).click();
+  await page.getByRole('button', { name: 'Tap again to delete everything' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(kept).toBe(0);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ss.u.')))).toEqual([]);
+});
