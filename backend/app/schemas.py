@@ -8,6 +8,7 @@ Mood = Literal["Happy", "Stressed", "Tired", "Neutral", "Sad", "Energetic", "Cal
 # One allergy or pantry item ("peanuts", "greek yogurt"). Bounded so a request cannot ship a huge regex.
 Allergy = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Item = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+MAX_AVOID = 50  # what a Profile can hold: 20 allergies plus 30 exclusions, sent as one list by the GET routes and /api/scan
 MAX_SEED = 2**31 - 1  # seeds feed numpy's random_state, which takes at most 2**32 - 1
 Seed = Annotated[int, Field(ge=0, le=MAX_SEED)]
 Barcode = Annotated[str, StringConstraints(pattern=r"^\d{4,14}$")]
