@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addHistory, addTasteEvent, amount, applySnackToChallenges, classify, dailyCalorieGoal, emptyProfile, hasTaste, healthyStreakDays, labelProblem, normaliseProfile, parseList, snackCalories, splitIngredients, tasteSignals, toggleSaved, weekId, weeklyChallenges, whyThisPick } from './rules';
+import { addHistory, addTasteEvent, amount, applySnackToChallenges, avoidProblem, classify, dailyCalorieGoal, emptyProfile, hasTaste, healthyStreakDays, labelProblem, normaliseProfile, parseList, snackCalories, splitIngredients, tasteSignals, toggleSaved, weekId, weeklyChallenges, whyThisPick } from './rules';
 import type { GeneratedSnack, HistoryEntry, LoggedSnack, SnackDetails } from '../types';
 
 const snack = (classification: 'Healthy' | 'Unhealthy', protein = 5): SnackDetails => ({
@@ -71,6 +71,13 @@ describe('rules', () => {
         expect(parseList('Peanuts, Milk')).toEqual(['Peanuts', 'Milk']);
         expect(parseList('Peanuts, ')).toEqual(['Peanuts']);
         expect(parseList(' tree nuts ;; milk, MILK\nsoy')).toEqual(['tree nuts', 'milk', 'soy']);
+    });
+
+    it('says when an avoid list is more than the server can check', () => {
+        expect(avoidProblem('allergies', ['mustard', 'x'.repeat(40)])).toBeNull();
+        expect(avoidProblem('allergies', ['anything with strawberries or kiwi fruit in it'])).toMatch(/comma/);
+        expect(avoidProblem('exclusions', ['x'.repeat(60)])).toBeNull();
+        expect(avoidProblem('exclusions', Array.from({ length: 31 }, (_, i) => `item ${i}`))).toMatch(/up to 30/);
     });
 
     it('catches impossible labels before they reach the server', () => {
