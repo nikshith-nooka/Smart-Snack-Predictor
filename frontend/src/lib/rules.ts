@@ -112,6 +112,13 @@ export const parseList = (text: string): string[] =>
     text.split(/[,;\n]/).map(s => s.trim()).filter(Boolean)
         .filter((s, i, all) => all.findIndex(x => x.toLowerCase() === s.toLowerCase()) === i);
 
+/** What the server can't take in an avoid list (backend/app/schemas.py), worded for the person, or null. */
+export const avoidProblem = (kind: 'allergies' | 'exclusions', words: string[]): string | null => {
+    const [most, longest] = kind === 'allergies' ? [20, 40] : [30, 60];
+    if (words.some(w => w.length > longest)) return `Put a comma between each one. The longest we can check is ${longest} characters.`;
+    return words.length > most ? `We can check up to ${most} of these. Please shorten the list.` : null;
+};
+
 type LabelInput = { energy_kcal: number; fat: number; saturated_fat: number; carbohydrates: number; sugars: number;
     proteins: number; salt: number; fiber?: number | null; fruits_veg_legumes?: number | null };
 
