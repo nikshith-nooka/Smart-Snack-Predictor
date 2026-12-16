@@ -2,6 +2,22 @@
 
 All notable changes to Smart Snack Predictor. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project has no tagged releases yet, so each section is a milestone on the `dev` branch, newest first. Measured numbers are in the [README](README.md#results) and the reports it links to.
 
+## [Audit] - 2026-12-17
+
+A full check of the code, the hosting and the documents. Not on the live app until it is published again.
+
+### Fixed
+- Deleting your account or guest data now also deletes the offline copies. Their addresses held your diet and allergies. Logging out deletes the last Home picks, so the next person doesn't see them.
+- Offline, Home shows the newest picks it received. It used to show the oldest of the last three.
+- Snack pages and photo scans work with more than 20 things to avoid, or one longer than 40 characters.
+- The setup questions and Settings say when an allergy is too long or the list is too big, instead of every page failing later. The pantry stops at 30 items for the same reason.
+- A damaged PNG gets "We couldn't open that file" instead of a server error.
+
+### Changed
+- The search limit (120 a minute) now covers the routes that rank the catalogue too. They cost the most and had no limit.
+- Settings, the README and `docs/` list everything that is sent to the server.
+- `docs/architecture.svg` shows the live hosting, and `docs/request-flow.svg` follows one request.
+
 ## [Hosted] - 2026-12-16
 
 Live at https://smartsnack.nikshith.cv on free plans: Cloudflare for the pages, a Hugging Face ZeroGPU Space for the API.
