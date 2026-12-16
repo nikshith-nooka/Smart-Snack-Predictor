@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useUser } from '../contexts/AppContext';
 import type { Budget, Category, DietaryPreference, Goal, Grade, UserProfile } from '../types';
-import { ALLERGY_CHOICES, CATEGORIES, emptyProfile, parseList } from '../lib/rules';
+import { ALLERGY_CHOICES, avoidProblem, CATEGORIES, emptyProfile, parseList } from '../lib/rules';
 import { getSnackDetails } from '../lib/api';
 import { signUpProblem } from '../lib/accounts';
 import { Button, Chip, Field, GradeBadge, IconButton, Segmented, inputClass, useToast } from './ui';
@@ -200,10 +200,10 @@ export const PreferenceFields: React.FC<{ step?: number; value: UserProfile; onC
               {ALLERGY_CHOICES.map(a => <Chip key={a} selected={p.allergies.includes(a)} onClick={() => onChange({ ...p, allergies: toggle(p.allergies, a) })}>{a}</Chip>)}
             </div>
           </div>
-          <Field label="Other allergies" htmlFor="other-allergies" hint="Separate with commas, for example: mustard, celery">
+          <Field label="Other allergies" htmlFor="other-allergies" hint="Separate with commas, for example: mustard, celery" error={avoidProblem('allergies', p.allergies) ?? undefined}>
             <input id="other-allergies" value={otherAllergies} onChange={e => setAllergyText(e.target.value)} className={inputClass} />
           </Field>
-          <Field label="Ingredients you'd rather skip" htmlFor="exclusions" hint="Not allergies, just things you don't want, for example: palm oil, coconut">
+          <Field label="Ingredients you'd rather skip" htmlFor="exclusions" hint="Not allergies, just things you don't want, for example: palm oil, coconut" error={avoidProblem('exclusions', p.exclusions) ?? undefined}>
             <input id="exclusions" value={exclusions} onChange={e => { setExclusions(e.target.value); onChange({ ...p, exclusions: parseList(e.target.value) }); }} className={inputClass} />
           </Field>
         </fieldset>
@@ -244,7 +244,10 @@ export const SetupPage = () => {
   const [step, setStep] = useState(0);
   useEffect(() => { if (profile && !draft.name) setDraft(d => ({ ...d, name: profile.name })); }, [profile]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const finish = (p: UserProfile) => { setProfile({ ...p, setupDone: true }); navigate((location.state as { from?: string } | null)?.from ?? '/home', { replace: true }); };
+  const finish = (p: UserProfile) => {
+    if (avoidProblem('allergies', p.allergies) || avoidProblem('exclusions', p.exclusions)) { setStep(2); return; } // where the message is
+    setProfile({ ...p, setupDone: true }); navigate((location.state as { from?: string } | null)?.from ?? '/home', { replace: true });
+  };
   const next = () => (step === STEPS - 1 ? finish(draft) : setStep(step + 1));
 
   return (
