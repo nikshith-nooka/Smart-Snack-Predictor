@@ -9,7 +9,7 @@ Pushing to GitHub publishes nothing. Both are published by hand with the command
 
 ## What the hosted version sees
 
-Accounts, the log, saved snacks and settings stay in the browser. To answer, the service needs your diet, allergies, the ids of snacks you saved, opened or logged, journal text and scanned photos, so these pass through Cloudflare and Hugging Face with each request. The API keeps and logs none of it; the two hosts have their own logs. Hugging Face gets a scrambled visitor id for the request limits, not your address. To keep everything on your own computer, run the app locally (README).
+Accounts, the log, saved snacks and settings stay in the browser. To answer, the service needs your diet, allergies, things you'd rather skip, goals, pantry, what you search or crave, the ids of snacks you saved, opened, logged or marked "not for me", journal text and scanned photos, so these pass through Cloudflare and Hugging Face with each request. The API keeps and logs none of it; the two hosts have their own logs. Hugging Face gets a scrambled visitor id for the request limits, not your address. The journal's microphone button uses your browser's own speech service, which in some browsers sends the audio to the browser's maker. To keep everything else on your own computer, run the app locally (README).
 
 ## Other ways to host it
 
