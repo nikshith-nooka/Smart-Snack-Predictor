@@ -45,3 +45,7 @@ backend/models/siglip/
 test-results/
 playwright-report/
 blob-report/
+
+# Built by cloudflare/prepare.mjs
+.cloudflare/
+.wrangler/
