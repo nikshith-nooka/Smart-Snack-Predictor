@@ -178,7 +178,7 @@ def test_gain_muscle_prefers_protein(client):
 def test_profile_inputs_are_bounded(client):
     assert client.post("/api/recommend", json={"profile": {"allergies": ["x" * 41]}}).status_code == 422
     assert client.post("/api/pantry", json={"items": ["y" * 61]}).status_code == 422
-    assert client.get("/api/lookup", params={"q": "apple", "allergy": "z" * 41}).status_code == 422
+    assert client.get("/api/lookup", params={"q": "apple", "allergy": "z" * 61}).status_code == 422  # may hold an exclusion, up to 60
 
 
 # ---------- discover, exclusions, product photos ----------
