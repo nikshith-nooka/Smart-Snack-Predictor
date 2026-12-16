@@ -84,7 +84,7 @@ export default defineConfig({
             options: {
               cacheName: 'home-picks', networkTimeoutSeconds: 6,
               matchOptions: { ignoreSearch: true },
-              expiration: { maxEntries: 3, maxAgeSeconds: 7 * DAY },
+              expiration: { maxEntries: 1, maxAgeSeconds: 7 * DAY }, // one: ignoreSearch would answer with the oldest
               cacheableResponse: { statuses: [200] },
             },
           },
