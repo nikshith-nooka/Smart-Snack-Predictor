@@ -1,6 +1,21 @@
 # Deploying
 
-Nothing in this repository deploys anything. There is no deploy workflow, no Pages workflow and no hosting secret. This page lists the exact steps for a later, manual deploy:
+The live app is **https://smartsnack.nikshith.cv**. It runs on free plans that need no card:
+
+- **Cloudflare** (free plan) serves the pages and passes `/api/*` on: [`cloudflare/`](../cloudflare/README.md).
+- **Hugging Face** (free ZeroGPU Space) runs the Python API: [`deploy/huggingface/`](../deploy/huggingface/README.md).
+
+Pushing to GitHub publishes nothing. Both are published by hand with the commands in those two folders.
+
+## What the hosted version sees
+
+Accounts, the log, saved snacks and settings stay in the browser. To answer, the service needs your diet, allergies, the ids of snacks you saved, opened or logged, journal text and scanned photos, so these pass through Cloudflare and Hugging Face with each request. The API keeps and logs none of it; the two hosts have their own logs. Hugging Face gets a scrambled visitor id for the request limits, not your address. To keep everything on your own computer, run the app locally (README).
+
+## Other ways to host it
+
+The steps below are older alternatives that the live app doesn't use. A Docker Space now needs a paid Hugging Face plan, and Fly.io needs a card.
+
+This section lists the exact steps for a manual deploy:
 
 - the **frontend** as a static site on **GitHub Pages**, at `https://nikshith-nooka.github.io/Smart-Snack-Predictor/`;
 - the **API** as a Docker container on **Hugging Face Spaces**, or on **Fly.io** as the alternative.
