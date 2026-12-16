@@ -12,7 +12,12 @@ async function visitorId(ip, secret) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith('/api/')) {
+      // Only paths with no file get here. A missing file must be a 404 (the service worker would keep the app's page as that
+      // file); anything else is a screen of the app.
+      if (/\.[^/]*$/.test(url.pathname)) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+      return env.ASSETS.fetch(new Request(new URL('/', url), request));
+    }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return error(405, 'Method Not Allowed');
 
     const photo = request.method === 'GET' && /^\/api\/(product-photo|photos)\//.test(url.pathname);
