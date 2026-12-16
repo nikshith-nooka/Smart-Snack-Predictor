@@ -18,14 +18,14 @@ from fastapi import Path as Path_
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 from app.catalogue import (CATEGORIES, CATEGORY_LABELS, COLLECTIONS, NUTRIENTS, PROCESSED, SORTS, Catalogue, allergy_conflicts,
                            ingredients_incomplete, swap_why)
 from app import logs
 from app.kitchen import RECIPES, Kitchen, seasonal_collection, tags_from_text
 from app.models import MoodModel, NutriScoreModel, reason_text
-from app.schemas import (MAX_SEED, Allergy, CompareRequest, Diet, Goal, Item, MoodRequest, PantryRequest, PredictRequest,
+from app.schemas import (MAX_AVOID, MAX_SEED, Allergy, CompareRequest, Diet, Goal, Item, MoodRequest, PantryRequest, PredictRequest,
                          Profile, RecommendRequest, SnackId, TasteSignals)
 from app.security import CORS_ORIGINS, Guard, install_error_handlers, rate_limit
 from app.taste import Signal, Taste
@@ -143,9 +143,8 @@ def card(row: pd.Series) -> dict:
     return {**summary(row), "prediction": pred, "reason": reason_text(pred)}
 
 
-def detail(row: pd.Series, profile: Profile) -> dict:
+def detail(row: pd.Series, diets: list[str], allergies: list[str]) -> dict:
     cat: Catalogue = state["cat"]
-    diets, allergies = profile.dietaryPreferences, profile.allergies
     return {
         **card(row),
         "ingredients": row["ingredients"],
@@ -181,14 +180,14 @@ def health():
 
 @app.get("/api/lookup", dependencies=[Depends(rate_limit("search"))])
 def lookup(q: str = Query(min_length=2, max_length=120), diet: list[Diet] = Query([], max_length=5),
-           allergy: list[Allergy] = Query([], max_length=20)):
+           allergy: list[Item] = Query([], max_length=MAX_AVOID)):
     """Any snack by name (or recipe id): recipes, then the catalogue, then USDA foods."""
     k: Kitchen = state["kitchen"]
     hit = k.resolve(q)
     if hit is None:
         raise HTTPException(404, f"We couldn't find a snack that matches \"{q}\". Try a simpler name, like \"apple\" or \"popcorn\".")
     row, kind = hit["row"], hit["kind"]
-    out = detail(row, Profile(dietaryPreferences=diet, allergies=allergy)) if kind == "product" \
+    out = detail(row, diet, allergy) if kind == "product" \
         else k.detail(row, kind, diet, allergy)
     exact = hit["score"] >= 0.95 or q.strip().lower() == str(row["name"]).lower()
     return {**out, "kind": kind, "match": {"query": q, "name": row["name"], "score": round(hit["score"], 3), "exact": exact}}
@@ -199,13 +198,13 @@ def search(q: str = Query(min_length=2, max_length=80), limit: int = Query(20, g
     return [summary(r) for _, r in state["cat"].search(q, limit).iterrows()]
 
 
-@app.get("/api/snacks/{code}")
+@app.get("/api/snacks/{code}", dependencies=[Depends(rate_limit("search"))])
 def product(code: str = Path_(pattern=r"^\d{4,14}$"), diet: list[Diet] = Query([], max_length=5),
-            allergy: list[Allergy] = Query([], max_length=20)):
+            allergy: list[Item] = Query([], max_length=MAX_AVOID)):
     row = state["cat"].get(code)
     if row is None:
         raise HTTPException(404, f"We don't have a product with barcode {code} yet.")
-    return detail(row, Profile(dietaryPreferences=diet, allergies=allergy))
+    return detail(row, diet, allergy)
 
 
 def collection_info(cid: str, month: int) -> dict | None:
@@ -218,7 +217,7 @@ def collection_info(cid: str, month: int) -> dict | None:
     return None
 
 
-@app.get("/api/collections")
+@app.get("/api/collections", dependencies=[Depends(rate_limit("search"))])
 def collections(month: int = Query(0, ge=0, le=12)):
     """Rule-based collections, each with its rule in words and how many snacks it holds (before your own filters).
     month (1-12) picks the season for Seasonal homemade; 0 means this month on the server."""
@@ -236,7 +235,7 @@ def collections(month: int = Query(0, ge=0, le=12)):
 @app.get("/api/discover", dependencies=[Depends(rate_limit("search"))])
 def discover(q: str = Query("", max_length=80), category: str = Query("", max_length=20),
              sort: str = Query("best", pattern="^(best|protein|fibre|less_sugar|fewer_calories|widely_sold|shuffle|for_you|relevance)$"),
-             diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40),
+             diet: list[Diet] = Query([], max_length=5), allergy: list[Item] = Query([], max_length=MAX_AVOID),
              limit: int = Query(24, ge=1, le=48), offset: int = Query(0, ge=0, le=10_000), seed: int = Query(0, ge=0, le=MAX_SEED),
              collection: str = Query("", max_length=30), month: int = Query(0, ge=0, le=12),
              saved: list[SnackId] = Query([], max_length=50), logged: list[SnackId] = Query([], max_length=50),
@@ -266,8 +265,8 @@ def discover(q: str = Query("", max_length=80), category: str = Query("", max_le
             "search": df.attrs.get("search"), "collection": info}
 
 
-@app.get("/api/swaps/{snack_id}")
-def swaps(snack_id: SnackId, diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=40)):
+@app.get("/api/swaps/{snack_id}", dependencies=[Depends(rate_limit("search"))])
+def swaps(snack_id: SnackId, diet: list[Diet] = Query([], max_length=5), allergy: list[Item] = Query([], max_length=MAX_AVOID)):
     """Healthier swaps for one snack (a barcode, recipe, estimate or USDA food id), each explained with catalogue values."""
     k: Kitchen = state["kitchen"]
     if (row := state["cat"].get(snack_id)) is not None:
@@ -348,7 +347,7 @@ def predict(req: PredictRequest):
     return {"name": req.name, "nutrients": req.nutrients.model_dump(), "prediction": pred, "reason": reason_text(pred)}
 
 
-@app.post("/api/compare")
+@app.post("/api/compare", dependencies=[Depends(rate_limit("search"))])
 def compare(req: CompareRequest):
     out = []
     for item in req.items:
@@ -386,7 +385,7 @@ def mixed(p: Profile, craving="", activity="", mood="", time_of_day=None, limit=
     return items + [{**card(r), "kind": "product", "personal_reason": cat.reason(r, taste)} for _, r in rows.iterrows()]
 
 
-@app.get("/api/picks")
+@app.get("/api/picks", dependencies=[Depends(rate_limit("search"))])
 def picks(diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Query([], max_length=20),
           exclude: list[Item] = Query([], max_length=30), goal: list[Goal] = Query([], max_length=4),
           pantry: list[Item] = Query([], max_length=30), time_of_day: Literal["morning", "afternoon", "evening"] | None = None,
@@ -401,7 +400,7 @@ def picks(diet: list[Diet] = Query([], max_length=5), allergy: list[Allergy] = Q
     return {**recommend(req), "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
-@app.post("/api/recommend")
+@app.post("/api/recommend", dependencies=[Depends(rate_limit("search"))])
 def recommend(req: RecommendRequest):
     cat: Catalogue = state["cat"]
     p = req.profile
@@ -434,7 +433,7 @@ def conflicts(row: pd.Series, kind: str, allergies: list[str]) -> list[str]:
 
 
 @app.post("/api/scan", dependencies=[Depends(rate_limit("scan"))])
-def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_length=20)):
+def scan(image: UploadFile = File(...), allergy: list[Item] = Form([], max_length=MAX_AVOID)):
     """Barcode first (product lookup); otherwise the on-device photo recogniser names the snack.
     Every card carries allergy_conflicts for the allergies sent with the photo. A plain def, so decoding, barcode
     reading and the recogniser (seconds on its first load) run in the thread pool, not on the event loop that
@@ -453,7 +452,9 @@ def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_le
         img.load()
     except Image.DecompressionBombError:
         raise HTTPException(413, "That photo has too many pixels. Please use a smaller one.")
-    except (UnidentifiedImageError, OSError):
+    except HTTPException:
+        raise
+    except Exception:  # Pillow's decoders raise SyntaxError, ValueError and others on a damaged file, not only OSError
         raise HTTPException(415, "We couldn't open that file. Please choose a photo.")
     codes = list(dict.fromkeys(r.text for r in zxingcpp.read_barcodes(img) if r.text.isdigit()))
     cat: Catalogue = state["cat"]
@@ -484,7 +485,7 @@ def scan(image: UploadFile = File(...), allergy: list[Allergy] = Form([], max_le
             "snack": guesses[0]["snack"] if r["sure"] else None}
 
 
-@app.post("/api/pantry")
+@app.post("/api/pantry", dependencies=[Depends(rate_limit("search"))])
 def pantry(req: PantryRequest):
     """Recipes the pantry covers (staples like salt, oil and spices assumed), then simple pairings."""
     k: Kitchen = state["kitchen"]
@@ -509,7 +510,7 @@ MOOD_WHY = {"Happy": "Keeps the good mood going:", "Energetic": "Fuel that keeps
             "Tired": "Steady energy for a tired day:"}
 
 
-@app.post("/api/mood")
+@app.post("/api/mood", dependencies=[Depends(rate_limit("search"))])
 def mood(req: MoodRequest):
     m = state["mood"].predict(req.text)
     p = req.profile
