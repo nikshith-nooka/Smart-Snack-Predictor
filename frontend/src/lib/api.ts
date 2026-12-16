@@ -31,7 +31,7 @@ export const API_URL = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/
 /** An API path (/api/...) as a URL the browser can fetch: on the API's own origin when it is hosted elsewhere. */
 export const apiUrl = (path: string) => (path.startsWith('/api/') ? API_URL + path : path);
 
-export const OFFLINE_MESSAGE = "We couldn't reach the snack service. Check it is running, then try again.";
+export const OFFLINE_MESSAGE = "We couldn't reach the snack service. Please try again in a moment.";
 
 /** The request never reached the server (no connection, or the service is not running). */
 export class OfflineError extends Error {
@@ -40,12 +40,29 @@ export class OfflineError extends Error {
 }
 export const isOffline = (e: unknown) => e instanceof OfflineError;
 
+/** True while the hosted service is starting after a quiet spell (cloudflare/worker.js says so); the banner listens. */
+let waking = false;
+const wakingListeners = new Set<() => void>();
+const setWaking = (on: boolean) => { if (on !== waking) { waking = on; wakingListeners.forEach(f => f()); } };
+export const onWaking = (f: () => void) => { wakingListeners.add(f); return () => { wakingListeners.delete(f); }; };
+export const isWaking = () => waking;
+const WAKE_RETRY_MS = 5_000;
+const WAKE_LIMIT_MS = 5 * 60_000;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
-    try {
-        res = await fetch(apiUrl(path), init);
-    } catch {
-        throw new OfflineError();
+    for (const started = Date.now(); ;) {
+        try {
+            res = await fetch(apiUrl(path), init);
+        } catch {
+            setWaking(false);
+            throw new OfflineError();
+        }
+        const starting = res.status === 503 && (await res.clone().json().catch(() => null))?.waking === true;
+        const wait = starting && Date.now() - started < WAKE_LIMIT_MS;
+        setWaking(wait);
+        if (!wait) break;
+        await new Promise(r => setTimeout(r, WAKE_RETRY_MS));
     }
     if (!res.ok) {
         const body = await res.json().catch(() => null);
