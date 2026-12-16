@@ -6,7 +6,7 @@ import {
   PantryPage, SavedPage, ScanPage, SettingsPage, SnackDetailPage,
 } from './components/AppPages';
 import { AuthPage, SetupPage, WelcomePage } from './components/Onboarding';
-import { OfflineBanner, UpdatePrompt } from './components/Offline';
+import { OfflineBanner, UpdatePrompt, WakingBanner } from './components/Offline';
 import { Loading } from './components/ui';
 import { GridIcon, HeartIcon, HomeIcon, LeafIcon, ScanIcon, SearchIcon, SettingsIcon, SparklesIcon } from './constants';
 
@@ -54,6 +54,7 @@ const MainLayout: React.FC = () => {
       </header>
 
       <OfflineBanner />
+      <WakingBanner />
       <UpdatePrompt />
 
       <main id="main" className="mx-auto max-w-6xl px-4 pb-32 pt-5 md:px-6 md:pb-16 md:pt-8">
