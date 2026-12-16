@@ -867,7 +867,7 @@ export const ScanPage = () => {
 
   return (
     <div>
-      <PageHeader title="Scan a snack" subtitle="Photograph a barcode for packaged food, or the snack itself. Photos go only to Smart Snack's own server, never to an outside service." />
+      <PageHeader title="Scan a snack" subtitle="Photograph a barcode for packaged food, or the snack itself. Photos are sent to Smart Snack's server to be read, and aren't kept." />
       {camera && <CameraView onCapture={f => { setCamera(false); pick(f); }} onClose={closeCamera} onError={setError} />}
       <div className="grid gap-6 lg:grid-cols-2">
         <div>
@@ -1347,7 +1347,7 @@ export const SettingsPage = () => {
 
       <Card className="mt-6 p-5 md:p-6" id="offline">
         <h2 className="font-display text-xl font-semibold">App and offline</h2>
-        <p className="mb-3 mt-1 text-sm text-muted-foreground">Without a connection, your saved snacks, history, log, settings and Your taste keep working, because they live in this browser. Snack pages and photos you opened recently stay viewable. New suggestions, search and photo scans need Smart Snack's server. Nothing personal is ever sent there to store.</p>
+        <p className="mb-3 mt-1 text-sm text-muted-foreground">Without a connection, your saved snacks, history, log, settings and Your taste keep working, because they live in this browser. Snack pages and photos you opened recently stay viewable. New suggestions, search and photo scans need Smart Snack's server. Your diet, allergies and the snacks you save or open are sent with each request so suggestions fit you, and aren't kept there.</p>
         <InstallCard always />
       </Card>
 
