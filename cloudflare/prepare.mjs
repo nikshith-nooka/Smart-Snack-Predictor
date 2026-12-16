@@ -45,6 +45,6 @@ writeFileSync(join(out, 'wrangler.json'), JSON.stringify({
   send_metrics: false,
   vars: { API },
   routes: [{ pattern: `${NAME}.${DOMAIN}/*`, zone_name: DOMAIN }],
-  assets: { directory: './public', binding: 'ASSETS', not_found_handling: 'single-page-application', run_worker_first: ['/api/*'] },
+  assets: { directory: './public', binding: 'ASSETS', not_found_handling: 'none', run_worker_first: ['/api/*'] },
 }, null, 2));
 console.log(`.cloudflare/ is ready for ${NAME}.${DOMAIN}, with ${API} answering /api/*.`);
