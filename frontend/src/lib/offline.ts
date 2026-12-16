@@ -8,6 +8,20 @@ import { snackKey } from './rules';
 
 /** The service worker's cache of snack pages you opened (vite.config.ts, runtimeCaching). */
 export const DETAILS_CACHE = 'snack-details';
+/** Deletes the service worker's copies (vite.config.ts): the addresses they are kept under hold your diet and
+ *  allergies. Workbox notes the same addresses in its own small database. */
+export const forgetOfflineCopies = async (names = [DETAILS_CACHE, 'snack-photos', 'home-picks']): Promise<void> => {
+    if (typeof caches === 'undefined') return;
+    await Promise.all(names.map(n => caches.delete(n)));
+    const db = indexedDB.open('workbox-expiration'); // emptied, not deleted: the service worker keeps it open
+    db.onupgradeneeded = () => db.transaction?.abort(); // it didn't exist: don't create it
+    db.onsuccess = () => {
+        const clear = db.result.transaction('cache-entries', 'readwrite');
+        clear.objectStore('cache-entries').clear();
+        clear.oncomplete = () => db.result.close();
+    };
+};
+
 /** A Home answer made this long before it arrived came from the saved copy, not the server. */
 export const SAVED_EARLIER_MS = 2 * 60 * 1000;
 
