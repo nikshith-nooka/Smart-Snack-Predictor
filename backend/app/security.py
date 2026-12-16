@@ -25,7 +25,7 @@ def env_int(name: str, default: int) -> int:
 # never needs CORS; this is for a frontend hosted elsewhere.
 CORS_ORIGINS = [o.strip().rstrip("/") for o in
                 (os.environ.get("SNACK_CORS_ORIGINS") or "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
-# Requests per minute per client address on the expensive endpoints.
+# Requests per minute per client address. "search" covers every endpoint that searches or ranks the catalogue.
 LIMITS = {"scan": env_int("SNACK_RATE_LIMIT_SCAN", 20), "search": env_int("SNACK_RATE_LIMIT_SEARCH", 120),
           "photo": env_int("SNACK_RATE_LIMIT_PHOTO", 600)}
 WINDOW = 60
