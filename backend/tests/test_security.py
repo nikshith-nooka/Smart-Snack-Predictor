@@ -258,6 +258,26 @@ def test_json_bodies_are_capped(client):
     assert r.status_code == 413
 
 
+def test_a_damaged_png_is_a_415_not_a_crash(client):
+    """Pillow raises SyntaxError, not OSError, when a chunk after the first image data is broken."""
+    noise = Image.effect_noise((400, 400), 90)
+    head, first, rest = png(noise).split(b"IDAT", 2)
+    r = client.post("/api/scan", files={"image": ("a.png", head + b"IDAT" + first + b"\xb5\xb5\x1d\x1d" + rest, "image/png")})
+    assert r.status_code == 415
+
+
+def test_a_full_avoid_list_works_everywhere(client):
+    """The app sends 20 allergies plus 30 exclusions of up to 60 characters as one list."""
+    avoid = [f"ingredient {i}".ljust(60, "x") for i in range(50)]
+    code = photo_codes()[0]
+    for path in (f"/api/snacks/{code}", f"/api/swaps/{code}", "/api/discover", "/api/lookup?q=apple"):
+        assert client.get(path, params={"allergy": avoid, **({"q": "apple"} if "lookup" in path else {})}).status_code == 200, path
+    image = ("w.png", png(Image.new("RGB", (64, 64), "white")), "image/png")
+    r = client.post("/api/scan", files={"image": image}, data={"allergy": avoid})
+    assert "couldn't find a barcode" in r.json()["detail"]  # the list was accepted, the photo has no barcode
+    assert client.get("/api/discover", params={"allergy": [*avoid, "one more"]}).status_code == 422
+
+
 def test_uploads_are_capped_by_size(client):
     r = client.post("/api/scan", files={"image": ("big.jpg", b"\xff\xd8\xff" + b"\x00" * (9 * 1024 * 1024), "image/jpeg")})
     assert r.status_code == 413
@@ -291,6 +311,10 @@ def test_expensive_endpoints_are_rate_limited(client, monkeypatch, photo_host):
     assert codes == [200, 200, 200, 429]
     r = client.get("/api/lookup", params={"q": "apple"})
     assert r.status_code == 429 and 1 <= int(r.headers["retry-after"]) <= 61 and r.json()["status"] == 429
+    ranked = [client.get(p) for p in ("/api/picks", "/api/collections", "/api/snacks/12345678", "/api/swaps/apple")]
+    ranked += [client.post(p, json=b) for p, b in (("/api/recommend", {}), ("/api/pantry", {"items": ["oats"]}), ("/api/mood", {"text": "fine"}),
+                                                    ("/api/compare", {"items": [{"code": "12345678"}] * 2}))]
+    assert {r.status_code for r in ranked} == {429}  # ranking the catalogue costs more than searching it
     assert client.get("/api/health").status_code == 200  # cheap endpoints are not limited
     code = photo_codes()[0]
     assert [client.get(f"/api/product-photo/{code}").status_code for _ in range(3)] == [200, 200, 429]
