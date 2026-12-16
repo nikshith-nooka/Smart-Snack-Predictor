@@ -7,6 +7,7 @@ All notable changes to Smart Snack Predictor. The format follows [Keep a Changel
 A full check of the code, the hosting and the documents. Not on the live app until it is published again.
 
 ### Fixed
+- On the live site, a missing file now answers 404 instead of the app's page, which the service worker could have kept as that file.
 - Deleting your account or guest data now also deletes the offline copies. Their addresses held your diet and allergies. Logging out deletes the last Home picks, so the next person doesn't see them.
 - Offline, Home shows the newest picks it received. It used to show the oldest of the last three.
 - Snack pages and photo scans work with more than 20 things to avoid, or one longer than 40 characters.
