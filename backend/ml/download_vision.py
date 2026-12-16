@@ -14,14 +14,15 @@ from huggingface_hub import hf_hub_download, snapshot_download
 BACKEND = Path(__file__).resolve().parents[1]
 MODEL = "google/siglip-base-patch16-224"
 MODEL_REV = "7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed"
+MODEL_FILES = ["config.json", "preprocessor_config.json", "model.safetensors", "spiece.model", "tokenizer_config.json",
+               "special_tokens_map.json"]
 FOOD101 = "ethz/food101"
 FOOD101_REV = "83488de741c1bd1ce27aa6a2b33e19c7bdf92ca9"
 
 
 def main(eval_data: bool) -> None:
     snapshot_download(MODEL, revision=MODEL_REV, local_dir=BACKEND / "models" / "siglip",
-                      allow_patterns=["config.json", "preprocessor_config.json", "model.safetensors",
-                                      "spiece.model", "tokenizer_config.json", "special_tokens_map.json"])
+                      allow_patterns=MODEL_FILES)
     print("model ready in backend/models/siglip")
     if eval_data:
         for i in range(3):
