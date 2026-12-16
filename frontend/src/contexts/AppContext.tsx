@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { Challenge, GeneratedSnack, HistoryEntry, JournalEntry, LoggedSnack, SavedSnack, SnackDetails, TasteEvent, TasteResets, TasteSignals, UserProfile } from '../types';
 import { createAccount, dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, logIn, migrateLegacy, setSession, type DataKey } from '../lib/accounts';
 import { addHistory, addTasteEvent, applySnackToChallenges, emptyProfile, healthyStreakDays, normaliseProfile, snackKey, tasteId, tasteSignals, toggleSaved, weekId, weeklyChallenges } from '../lib/rules';
-import { markSynced } from '../lib/offline';
+import { forgetOfflineCopies, markSynced } from '../lib/offline';
 
 // ---------- theme (per device) ----------
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -149,8 +149,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!read(dataKey(GUEST, 'profile'), null)) write(dataKey(GUEST, 'profile'), emptyProfile(''));
     startSession(GUEST);
   };
-  const logOut = () => { setSession(kv, null); setSessionId(null); };
-  const deleteMyData = () => { if (sessionId) deleteAccountData(kv, sessionId); setSessionId(null); };
+  const logOut = () => { setSession(kv, null); void forgetOfflineCopies(['home-picks']); setSessionId(null); }; // the next person's Home starts empty
+  const deleteMyData = () => { if (sessionId) deleteAccountData(kv, sessionId); void forgetOfflineCopies(); setSessionId(null); };
   const downloadMyData = () => {
     if (!sessionId) return;
     const blob = new Blob([JSON.stringify(exportData(kv, sessionId), null, 2)], { type: 'application/json' });
