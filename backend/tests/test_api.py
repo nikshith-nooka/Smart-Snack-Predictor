@@ -11,10 +11,12 @@ from PIL import Image
 from app.catalogue import ALLERGEN_WORDS
 
 BACKEND = Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.skipif(
-    not (BACKEND / "models" / "nutriscore.joblib").exists() or not (BACKEND / "data" / "processed" / "snacks.parquet").exists(),
-    reason="run ml.build_dataset and ml.train_nutriscore first",
-)
+FULL = (BACKEND / "data" / "processed" / "snacks.parquet").exists()
+# Without the full catalogue (CI, a fresh clone) the same tests run on the small fixture catalogue. The few that need
+# a product or count only the full catalogue has are marked needs_full.
+DATA_DIR = None if FULL else BACKEND / "tests" / "fixtures"
+needs_full = pytest.mark.skipif(not FULL, reason="needs the full catalogue: run ml.download and ml.build_dataset")
+pytestmark = pytest.mark.skipif(not (BACKEND / "models" / "nutriscore.joblib").exists(), reason="run ml.train_nutriscore first")
 
 LABEL = {"energy_kcal": 520, "fat": 30, "saturated_fat": 12, "carbohydrates": 55, "sugars": 40, "fiber": 2,
          "proteins": 6, "salt": 0.3}
@@ -22,9 +24,19 @@ LABEL = {"energy_kcal": 520, "fat": 30, "saturated_fat": 12, "carbohydrates": 55
 
 @pytest.fixture(scope="module")
 def client():
+    import os
     from app.main import app
-    with TestClient(app) as c:
-        yield c
+    old = os.environ.get("SNACK_DATA_DIR")
+    if DATA_DIR:
+        os.environ["SNACK_DATA_DIR"] = str(DATA_DIR)
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        if old is None:
+            os.environ.pop("SNACK_DATA_DIR", None)
+        else:
+            os.environ["SNACK_DATA_DIR"] = old
 
 
 @pytest.fixture(scope="module")
@@ -76,7 +88,7 @@ def test_more_sugar_never_improves_score(client):
 
 def test_health(client):
     r = client.get("/api/health").json()
-    assert r["status"] == "ok" and r["products"] > 1000 and r["whole_foods"] > 1000
+    assert r["status"] == "ok" and r["products"] > (1000 if FULL else 100) and r["whole_foods"] > 1000
 
 
 def test_search(client):
@@ -245,6 +257,7 @@ def test_spa_fallback_and_no_traversal(client):
 
 # ---------- data honesty, similar products, allergies, FSA levels, mood words ----------
 
+@needs_full  # two real Nutella barcodes
 def test_missing_allergens_and_short_ingredients_are_flagged(client, cat):
     d = client.get("/api/snacks/3017620422003").json()  # Nutella listed as just "sugar, palm oil"
     assert d["ingredients_incomplete"] and d["allergens_declared"] == []
@@ -259,9 +272,11 @@ def test_foreign_names_are_not_english(cat):
     names = set(cat.df.loc[cat.df["english"], "name"].str.lower())
     for foreign in ("confiture de fraises", "galletas maria cookies", "pains au chocolat"):
         assert foreign not in names
-    assert cat.df["english"].sum() > 100_000
+    if FULL:
+        assert cat.df["english"].sum() > 100_000
 
 
+@needs_full  # Pop Secret popcorn and Nutella, with their neighbours
 def test_variations_and_alternatives_are_the_same_kind_of_snack(client):
     pop = client.get("/api/snacks/0023896166803").json()  # Popcorn (Pop Secret), unknown sub-group
     assert pop["variations"] and all("popcorn" in v["name"].lower() for v in pop["variations"])
