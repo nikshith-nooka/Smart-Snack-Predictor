@@ -171,15 +171,18 @@ export async function handleAccount(request, env, visitor) {
   const ours = url.pathname.startsWith('/api/auth/') || url.pathname === '/api/history' || url.pathname.startsWith('/api/history/');
   if (!ours) return null;
   if (!env.DB) return fail(503, 'Accounts are not set up on this server.');
-  // CSRF: the session cookie is SameSite=Lax, and every POST must come from this site's own pages.
-  if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return fail(403, 'Requests must come from this site.');
+  // CSRF: the session cookie is SameSite=Lax, and every POST must come from this site's own pages. In production that is
+  // exactly this Worker's origin; SITE_ORIGINS is only set by dev.mjs, where a dev server's proxy sits in front.
+  const allowed = env.SITE_ORIGINS ? env.SITE_ORIGINS.split(',') : [url.origin];
+  if (request.method === 'POST' && !allowed.includes(request.headers.get('Origin'))) return fail(403, 'Requests must come from this site.');
 
   if (route === 'POST /api/auth/signup') return signUp(request, env, visitor);
   if (route === 'POST /api/auth/login') return logIn(request, env, visitor);
   if (route === 'POST /api/auth/logout') return logOut(request, env);
 
   const user = await currentUser(request, env);
-  if (route === 'GET /api/auth/me') return user ? json(200, { user }) : fail(401, 'Not logged in.');
+  // "Who am I?" has an answer when logged out too (null), so a visitor's browser logs no error on every page.
+  if (route === 'GET /api/auth/me') return json(200, { user: user ?? null });
   if (!user) return fail(401, 'Log in to see and keep your history.');
   if (route === 'GET /api/history') return listHistory(url, env, user);
   if (route === 'POST /api/history') return addHistory(request, env, user);

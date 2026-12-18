@@ -79,6 +79,7 @@ test("user A cannot read, add to or clear user B's history", async () => {
 });
 
 test('history needs a session; the error has the usual shape', async () => {
+  assert.deepEqual(await (await call('/api/auth/me')).json(), { user: null });
   const res = await call('/api/history');
   assert.equal(res.status, 401);
   assert.deepEqual(Object.keys(await res.json()).sort(), ['detail', 'status']);
