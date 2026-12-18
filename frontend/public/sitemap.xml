@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Public pages only: the rest of the app sits behind log in or guest setup. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://smartsnack.nikshith.cv/</loc></url>
+  <url><loc>https://smartsnack.nikshith.cv/about</loc></url>
+  <url><loc>https://smartsnack.nikshith.cv/login</loc></url>
+  <url><loc>https://smartsnack.nikshith.cv/signup</loc></url>
+</urlset>
