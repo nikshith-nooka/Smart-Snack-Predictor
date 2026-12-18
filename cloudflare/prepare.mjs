@@ -6,6 +6,9 @@ const NAME = 'smartsnack';
 const DOMAIN = 'nikshith.cv';
 // The Hugging Face Space that answers /api/* (deploy/huggingface).
 const API = 'https://nikki-nooka-smart-snack-api.hf.space';
+// The D1 database for accounts and history: `npx wrangler@4 d1 create smartsnack` prints this id (not a secret).
+// Empty: the site still works, and /api/auth/* and /api/history answer 503.
+const D1_ID = '';
 
 const root = resolve(import.meta.dirname, '..');
 const dist = join(root, 'frontend', 'dist');
@@ -35,7 +38,7 @@ writeFileSync(join(site, '_headers'), `/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 `);
-cpSync(join(import.meta.dirname, 'worker.js'), join(out, 'worker.js'));
+for (const f of ['worker.js', 'account.js']) cpSync(join(import.meta.dirname, f), join(out, f));
 writeFileSync(join(out, 'wrangler.json'), JSON.stringify({
   name: `nikshith-${NAME}`,
   main: 'worker.js',
@@ -44,6 +47,7 @@ writeFileSync(join(out, 'wrangler.json'), JSON.stringify({
   preview_urls: false,
   send_metrics: false,
   vars: { API },
+  ...(D1_ID ? { d1_databases: [{ binding: 'DB', database_name: NAME, database_id: D1_ID, migrations_dir: '../cloudflare/migrations' }] } : {}),
   routes: [{ pattern: `${NAME}.${DOMAIN}/*`, zone_name: DOMAIN }],
   assets: { directory: './public', binding: 'ASSETS', not_found_handling: 'none', run_worker_first: ['/api/*'] },
 }, null, 2));

@@ -1,4 +1,7 @@
-// Serves the app's files and passes /api/* to the Python service on Hugging Face.
+// Serves the app's files, answers accounts and history itself (account.js, D1), and passes the rest of /api/* to the
+// Python service on Hugging Face.
+import { handleAccount } from './account.js';
+
 const WAKING = 'Smart Snack is waking up after a quiet spell. This can take a few minutes.';
 const error = (status, detail, extra) => Response.json({ detail, status, ...extra }, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -19,6 +22,9 @@ export default {
       return env.ASSETS.fetch(new Request(new URL('/', url), request));
     }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return error(405, 'Method Not Allowed');
+    const visitor = await visitorId(request.headers.get('CF-Connecting-IP') ?? 'unknown', env.SNACK_PROXY_SECRET || 'local');
+    const own = await handleAccount(request, env, visitor);
+    if (own) return own;
 
     const photo = request.method === 'GET' && /^\/api\/(product-photo|photos)\//.test(url.pathname);
     const cacheKey = `${url.origin}${url.pathname}`;
@@ -28,7 +34,7 @@ export default {
     // Only what the API needs: no cookies, no visitor address.
     const headers = new Headers({
       'X-Snack-Secret': env.SNACK_PROXY_SECRET ?? '',
-      'X-Snack-Visitor': await visitorId(request.headers.get('CF-Connecting-IP') ?? 'unknown', env.SNACK_PROXY_SECRET || 'local'),
+      'X-Snack-Visitor': visitor,
     });
     for (const h of ['Accept', 'Content-Type', 'Content-Length']) if (request.headers.has(h)) headers.set(h, request.headers.get(h));
     let res;
