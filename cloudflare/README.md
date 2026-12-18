@@ -14,6 +14,22 @@ npm run deploy
 |---|---|
 | `prepare.mjs` | Copies `frontend/dist`, writes the security and cache headers and the Wrangler settings, including the API's address |
 | `worker.js` | Passes `/api/*` to the API without cookies or the visitor's address, keeps photos in Cloudflare's cache, and says "waking up" while the API starts |
+| `account.js` | `/api/auth/*` (sign-up, log-in, log-out, me, delete account) and `/api/history`, on D1 |
+| `migrations/` | The D1 schema, applied with `wrangler d1 migrations apply` |
+| `dev.mjs`, `worker.test.mjs` | Local server and tests (Miniflare + local D1) |
+
+**Accounts database (once):** accounts and saved history live in Cloudflare D1. Create it, put its id in `D1_ID` at the top of `prepare.mjs`, then create the tables from the committed migrations:
+
+```bash
+npx wrangler@4 d1 create smartsnack                    # prints the database_id: paste it into D1_ID
+npm run build && node ../cloudflare/prepare.mjs         # in frontend/: writes .cloudflare/wrangler.json with the D1 binding
+npx wrangler@4 d1 migrations apply smartsnack --remote --config ../.cloudflare/wrangler.json
+npm run deploy                                          # tables first, then the Worker that uses them
+```
+
+New migrations go in `migrations/NNNN_name.sql` and are applied with the same command. No secrets are needed for accounts. If a secret is ever needed, set it with `npx wrangler@4 secret put NAME`, never in a file.
+
+**Local and tests:** `npm ci && npm test` runs the Worker in Miniflare against a local D1 built from `migrations/`. `API_URL=http://127.0.0.1:8000 node dev.mjs` serves the same Worker at http://127.0.0.1:8788 for `npm run dev` and Playwright.
 
 **Domain:** the `smartsnack` DNS record must be **Proxied** in Cloudflare; the site is attached to `smartsnack.nikshith.cv/*`.
 

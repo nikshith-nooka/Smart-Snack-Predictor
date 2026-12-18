@@ -4,7 +4,7 @@
 
 Know your snack before the first bite. Smart Snack gives every snack a health grade from A to E, suggests snacks that fit your diet and skip what you're allergic to, explains each suggestion with numbers per 100 g, and points to a healthier swap of the same kind. Scan a barcode, search by name, or tell it what you're craving or how you feel.
 
-Run it on your own machine and your diet, log, journal and photos stay on it (only product photos are fetched from Open Food Facts, and the optional microphone button uses your browser's own speech service). The hosted version at https://smartsnack.nikshith.cv uses Cloudflare for the pages and Hugging Face for the snack service ([what that means for your data](docs/deploy.md#what-the-hosted-version-sees)). Either way there is no account on a server and no API key: suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
+Run it on your own machine and your diet, log, journal and photos stay on it (only product photos are fetched from Open Food Facts, and the optional microphone button uses your browser's own speech service). The hosted version at https://smartsnack.nikshith.cv uses Cloudflare for the pages and Hugging Face for the snack service ([what that means for your data](docs/deploy.md#what-the-hosted-version-sees)). No API key is needed. An account is optional: it keeps your suggestion history on the site's server (Cloudflare D1) so it follows you to another device, and everything else stays in the browser. suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
 
 ![Home on a desktop: today's homemade idea, calories logged today, and snacks picked for you with their grades](docs/screenshots/desktop-home-light.webp)
 
@@ -17,7 +17,7 @@ Run it on your own machine and your diet, log, journal and photos stay on it (on
 - **Scan** a barcode from a photo, or type it. With the optional photo recogniser installed, a photo of the snack itself works too.
 - **Your taste**: what you save, log and open gently reorders suggestions, never past a better grade, and you can see and reset what it learned.
 - **Works offline** once opened: saved snacks, your log, settings and recently opened snack pages stay available.
-- **Private by design**: your accounts, log and settings are kept in your browser. What a request needs (diet, allergies, snack ids, journal text, a scanned photo) is sent with it, and the API neither keeps nor logs it.
+- **Private by design**: your log, settings, journal and taste are kept in your browser; an account adds only your name, email, a salted password hash and your suggestion history on the server. What a request needs (diet, allergies, snack ids, journal text, a scanned photo) is sent with it, and the API neither keeps nor logs it.
 - Light and dark themes, phone and desktop layouts, keyboard and screen-reader friendly.
 
 **Built with:** React 19, TypeScript, Vite and Tailwind; FastAPI, pandas and scikit-learn on Python 3.12; SigLIP (PyTorch, Transformers) for photos and zxing-cpp for barcodes; Cloudflare Workers and a Hugging Face Space for the live app; pytest, Vitest and Playwright for tests.
@@ -86,7 +86,7 @@ The journey is welcome → create an account, log in or continue as a guest → 
 
 | Feature | How it works |
 |---|---|
-| Accounts | Local accounts kept in the browser: the password is hashed with PBKDF2-SHA-256 (150,000 rounds, Web Crypto) and each account's data is kept under its own `localStorage` keys. The data is not encrypted: the password stops someone opening your account in the app, but anyone with access to the browser profile can read it. Download my data, log out and delete my account are in Settings. There is no password reset, and nothing is sent to a server. |
+| Accounts | Optional, served by the site's Cloudflare Worker from a D1 database ([cloudflare/account.js](cloudflare/account.js)). Passwords are hashed with PBKDF2-SHA-256 (100,000 rounds, the most Workers allow, and a 16-byte salt per user). The session is an `HttpOnly; Secure; SameSite=Lax` `__Host-` cookie, and only its SHA-256 is stored, so no token is ever visible to page scripts or `localStorage`. Every query is a prepared statement, and every history route returns only the caller's rows. Sign-up and log-in are rate limited (per address and per email), and every POST must come from the site's own origin. Download my data, log out and delete my account (which deletes the server rows too) are in Settings. There is no password reset yet. A guest needs no account at all. |
 | Home | Greeting, search, category chips, a daily homemade idea, today's calories (or an invitation to add body stats), streak and coins, your picks (each with a "Not for me" button, and a line such as "Because you saved Natural Almonds" when your own activity lifted it), rails for your favourite categories, widely sold snacks, recently suggested and saved snacks. |
 | Your taste | Learned from what you save, log, open and mark "not for me", kept per account in the browser and sent with each request (the server stores none of it). It nudges Picked for you, Ideas and Discover's "For you" order towards the categories, brands and name words you favour, and never brings back anything your diet, allergies, avoid list or goals leave out. Settings → Your taste shows what was learned and where it came from, with a reset for each signal and for all of it. Download my data includes it. |
 | Discover | Search by name, brand or ingredient, with spelling fixes ("choclate" → chocolate), UK/US words treated alike (crisps and chips, biscuits and cookies) and "without X" or "X-free" sent through the avoid-list filter. The page says what it fixed or added. Filter by category (homemade or one of 7 packaged groups) or by a collection, sort by best match, grade, protein, fibre, sugar, calories, how widely sold or "For you" (which spreads look-alike snacks apart), and optionally match your diet and avoid list. |
@@ -95,7 +95,7 @@ The journey is welcome → create an account, log in or continue as a guest → 
 | Offline | Installable app (Chrome or Edge's install button, or the card on Home and in Settings). Saved snacks, history, the log, settings and Your taste work without a connection; the last 60 snack pages and 120 photos you opened stay viewable; Home shows the last picks it received, marked "Saved earlier, may be out of date"; a typed barcode opens a snack you viewed before. Snacks logged offline are counted in a banner and get their swap ideas when you're back online. |
 | Snack ideas | Ideas that mix homemade snacks (USDA MyPlate Kitchen recipes, the ones your pantry covers first) with packaged snacks from Open Food Facts. Diet and allergy filters plus craving, activity, mood and time-of-day rules apply to both. Everything is ranked by the Nutri-Score model. |
 | Snack detail | Takes a recipe id, a barcode or any snack name and matches it to a recipe, a USDA food or a product. If the match is not exact it says "Closest match for …". Shows the photo, grade scale, a "Why this snack" list built from the model's explanation plus your diet and avoid-list checks, ingredients, steps for recipes, nutrition per 100 g, allergens, similar snacks, and buttons to log, save or compare. |
-| Saved and history | Heart any snack to save it. Every set of ideas you are shown (Home, Ideas, Journal, Scan, Pantry) is kept in a history of the last 30. |
+| Saved and history | Heart any snack to save it. Every set of ideas you are shown (Home, Ideas, Journal, Scan, Pantry) is kept in a history: signed in, on your account (the last 50 are shown, on any device); as a guest, the last 30 in this browser. |
 | Check and compare | Grade your own nutrition label, or compare 2–4 snacks side by side. |
 | Scan | A barcode in the photo (zxing-cpp) wins. If there is no known barcode, a local photo recogniser (SigLIP, zero-shot over 191 snacks) names the snack, then looks up its nutrition and grade. Below 60 % confidence it says it is not sure and shows its top 3 guesses. |
 | Pantry | Recipes your pantry covers (salt, oil, water and spices assumed), then graded pairings of your items. |
@@ -115,7 +115,8 @@ One request, from tapping **Show me ideas** to the answer:
 There is no SQL database, so there are no migrations. Storage is:
 
 - **Server:** files under `backend/`, read into pandas when the API starts. These are `data/processed/*.parquet` (Open Food Facts snacks, USDA SR Legacy whole foods, USDA FNDDS dishes), `recipes/recipes.json`, `estimates.json` and `photos/`, and `models/*.joblib` plus the `models/siglip/` weights.
-- **Browser:** `localStorage` holds the accounts (name, email, salted password hash) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. **Delete my account** (or **Clear guest data**) removes all of it, and the offline copies too. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
+- **Server (Cloudflare D1, only with an account):** `users` (name, email, salted PBKDF2 hash), `sessions` (hashed tokens, 30 days), `history` (the suggestion sets you were shown) and `auth_attempts` (rate-limit counters). The schema is in [cloudflare/migrations](cloudflare/migrations).
+- **Browser:** `localStorage` holds the signed-in user's name and email (never a token) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. **Delete my account** (or **Clear guest data**) removes all of it, and the offline copies too. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
 - **Photo cache:** Open Food Facts product photos are fetched by the backend the first time they are shown and kept in `backend/data/photo_cache/` (gitignored), so the browser never calls Open Food Facts directly.
 
 | Path | Contents |
@@ -125,7 +126,9 @@ There is no SQL database, so there are no migrations. Storage is:
 | `frontend/src/components/Onboarding.tsx` | Welcome, sign-up and log-in, setup questions |
 | `frontend/src/components/ui.tsx` | Design system components: buttons, cards, chips, grade badge and scale, snack tiles, skeletons, empty and error states, toasts |
 | `frontend/src/components/StatsPage.tsx` | Charts, loaded only when opened |
-| `frontend/src/lib/accounts.ts` | Local accounts and per-account storage |
+| `frontend/src/lib/accounts.ts` | Per-account storage in the browser, sign-up checks |
+| `frontend/src/lib/server.ts` | Accounts and saved history on the server (`/api/auth/*`, `/api/history`) |
+| `cloudflare/account.js` | The Worker's account, session and history routes on D1 |
 | `frontend/src/lib/api.ts` | Client for `/api/*` |
 | `frontend/src/lib/offline.ts`, `components/Offline.tsx` | Online state, offline fallbacks (saved and recent snacks, cached pages), the offline banner, update and install prompts |
 | `frontend/src/lib/rules.ts` | Healthy rule, calorie goal, streak, weekly challenges, "Why this snack" reasons, saved and history helpers |
@@ -190,7 +193,10 @@ python3.12 -m venv .venv
 
 # 3a. Development: two terminals
 .venv/bin/uvicorn app.main:app --port 8000          # in backend/
-cd ../frontend && npm install && npm run dev         # http://localhost:5173 (proxies /api to :8000)
+cd ../frontend && npm install && npm run dev         # http://localhost:5173 (proxies /api to :8000; guest mode only)
+# With accounts: run the Worker and a local D1 in front of the API, and point the app at it
+#   cd cloudflare && npm ci && API_URL=http://127.0.0.1:8000 node dev.mjs     # http://127.0.0.1:8788
+#   cd frontend && API_URL=http://127.0.0.1:8788 npm run dev
 # Other ports: PORT=5201 API_URL=http://127.0.0.1:8101 npm run dev
 
 # 3b. Or one server: build the frontend and let FastAPI serve it
@@ -244,7 +250,8 @@ The live app is published by hand: `npm run deploy` in `frontend/` for the pages
 ```bash
 cd backend && .venv/bin/python -m pytest      # cleaning rules, no leakage, models, every endpoint, recipes, photo scan, security
 cd frontend && npx tsc --noEmit && npm test && npm run build   # type check, Vitest, production build
-cd frontend && npm run e2e                    # Playwright journeys, desktop and Pixel 7 (first time: npx playwright install chromium)
+cd frontend && npm run e2e                    # Playwright journeys, desktop and Pixel 7 (first time: npx playwright install chromium; needs npm ci in cloudflare/)
+cd cloudflare && npm ci && npm test           # Worker: cookie flags, user A can't read user B's history, CSRF, validation, rate limits
 ```
 
 `backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it.
@@ -262,6 +269,8 @@ cd frontend && npm run e2e                    # Playwright journeys, desktop and
 | Ideas and journal | Vegan ideas for a craving and mood (the first one's page confirms vegan), kept in History; a stressed journal entry gets one A or B snack |
 | Scan | A barcode photo finds the exact product; a photo without one gets the honest "naming a snack from a photo isn't available" answer, and a typed barcode still works |
 | Compare | Two snacks side by side per 100 g, with the grade A one marked as the healthiest pick |
+| History on the account | Ideas shown while signed in are saved (POST returns 201) and appear in a second, empty browser after logging in there; no session token is readable by page scripts or kept in `localStorage`; a guest is told history stays in the browser |
+| Routing | Deep links to protected pages go to log-in and back afterwards; `?next` never leaves the site; real 404 page; /about, sitemap and robots |
 | Offline | After one online visit, an offline reload still shows the app, the offline banner, saved snacks, the log and an opened snack page in full; search says it needs a connection |
 | Deleting data | Clear guest data also deletes the offline copies, whose addresses hold the diet and allergies |
 | Photos | A slow photo never holds up the page: the placeholder shows until it arrives; a missing one says "No photo" |
@@ -423,7 +432,8 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Recipe nutrition per 100 g is estimated by weighing ingredients with USDA portion data (median 11 % off MyPlate's published calories). Recipe allergens are detected from ingredient wording.
 - Pantry matching is keyword-based. Some common foods only match a processed variant (for example fresh eggs → dried egg) because the raw USDA entry lacks sugar or saturated-fat values.
 - Calorie and challenge logic are simple documented rules, not dietary advice. Nothing here is medical advice.
-- Accounts live only in this browser: clearing site data removes them, and there is no password reset or sync between devices. Their data is stored unencrypted in `localStorage`.
+- Only suggestion history syncs between devices; the log, journal, saved snacks and settings stay in the browser that made them, unencrypted in `localStorage`. There is no password reset. Accounts need the Cloudflare Worker: the Python API alone (Docker, or `npm run dev` without `cloudflare/dev.mjs`) offers guest mode only.
+- Older versions kept accounts only in the browser. Signing up again with the same email on that browser brings the old data into the new account.
 - Rate limits are per server process and per client address. The live app's Worker sends a scrambled id for each visitor, so they work there; behind any other shared proxy every visitor counts as one.
 - The live API sleeps after about two days without visitors, and waking it takes a few minutes.
 - The API is one process, and its requests are mostly CPU work that queues behind other requests (about 0.1 s each on the test catalogue). It suits one person or a small household, not heavy concurrent traffic.
@@ -439,4 +449,4 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Move the frontend to Tailwind 4, Vite 8 and TypeScript 7 (the open Dependabot update doesn't build without it).
 - Retrain both scikit-learn models when moving to scikit-learn 1.10: the saved files load there, with a version warning.
 - A mood model with better training data for Calm and Tired.
-- Accounts on a server, if sync between devices is ever wanted.
+- Sync the log, journal and saved snacks too, and add a password reset (it needs an email sender).

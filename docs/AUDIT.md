@@ -92,19 +92,19 @@ No console errors on any route above ✅.
 
 ## h. Fix plan
 
-| # | Pri | Fix | Size |
-|---|---|---|---|
-| 1 | P0 | Logged-out protected URL → `/login?next=…`, back to it after login | S |
-| 2 | P0 | 404 page for unknown URLs, logged in or out | S |
-| 3 | P1 | Hybrid access: Discover / Ideas / Scan / snack pages work logged out (guest), `/history` and `/saved` need an account | M |
-| 4 | P1 | Supabase auth (email + password) replaces browser-only accounts; local guest data kept | M |
-| 5 | P1 | Supabase `predictions` table with RLS; `/history` reads it | M |
-| 6 | P1 | `/about` page (model, dataset, metrics, limitations) | S |
-| 7 | P1 | Per-page `<title>` and meta description; `sitemap.xml` | S |
-| 8 | P1 | Endpoint tests run on the fixture catalogue when the full one is absent | S |
-| 9 | P1 | Majority-class and official-formula baselines in `nutriscore_metrics.json` | S |
-| 10 | P1 | Label each result "Trained model" vs "Keyword rule" (mood) in the UI | S |
-| 11 | P1 | Shared design system (after the theme is chosen) | L |
-| 12 | P2 | Rate-limit `/api/predict` | S |
-| 13 | P2 | `vite-plugin-pwa` major upgrade (dev-only advisories) | S |
-| 14 | P2 | README: routes table, metrics, live link, limitations | S |
+| # | Pri | Fix | Size | Status |
+|---|---|---|---|---|
+| 1 | P0 | Logged-out protected URL → `/login?next=…`, back to it after login | S | ✅ VERIFIED: e2e `routing.e2e.ts` |
+| 2 | P0 | 404 page for unknown URLs, logged in or out | S | ✅ VERIFIED: e2e, logged in and out |
+| 3 | P1 | Hybrid access: Discover / Ideas / Scan / snack pages work logged out (guest), `/history` and `/saved` need an account | M | Superseded (D1 plan): guests keep every page; an account only adds saved history |
+| 4 | P1 | Server accounts (Cloudflare D1; was Supabase) replace browser-only accounts; local guest data kept | M | ⚠️ PARTIAL: D1 accounts in the Worker (`cloudflare/account.js`), tested locally (10 Worker tests, e2e); not deployed yet |
+| 5 | P1 | D1 `history` table, every query scoped to the session's user; `/history` reads it | M | ⚠️ PARTIAL: D1 `history`, per-user queries, user A/B test passes locally; not deployed yet |
+| 6 | P1 | `/about` page (model, dataset, metrics, limitations) | S | ✅ VERIFIED: e2e; metrics checked against `models/*_metrics.json` in Vitest |
+| 7 | P1 | Per-page `<title>` and meta description; `sitemap.xml` | S | ✅ VERIFIED locally: e2e; ❓ live until redeploy |
+| 8 | P1 | Endpoint tests run on the fixture catalogue when the full one is absent | S | ✅ VERIFIED: 209 passed, 3 skipped (2 need the full catalogue, 1 vision weights) |
+| 9 | P1 | Majority-class and official-formula baselines in `nutriscore_metrics.json` | S | ⚠️ PARTIAL: measured on a 50k-row sample (formula beats model); full-data run ❓ |
+| 10 | P1 | Label each result "Trained model" vs "Keyword rule" (mood) in the UI | S | ✅ VERIFIED: e2e `sources.e2e.ts` |
+| 11 | P1 | Shared design system (after the theme is chosen) | L | ❌ waiting for the theme pick |
+| 12 | P2 | Rate-limit `/api/predict` | S | ❌ not started |
+| 13 | P2 | `vite-plugin-pwa` major upgrade (dev-only advisories) | S | ❌ not started |
+| 14 | P2 | README: routes table, metrics, live link, limitations | S | ⚠️ PARTIAL: accounts, baselines, limitations and run steps updated; routes table to do |
