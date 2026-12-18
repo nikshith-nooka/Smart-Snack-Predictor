@@ -28,7 +28,9 @@ export const AboutPage = () => {
         </dl>
         <p className="mt-4 text-sm text-muted-foreground">
           Limit: Nutri-Score is itself a published formula over these nutrients, so the model learns to reproduce an official
-          grade rather than discover a new one. The "why" under each grade comes from the same model (Shapley values).
+          grade rather than discover a new one. On a 50,000-row sample, computing the published formula directly was more
+          accurate than the model trained on that sample (95.1% vs 92.8%); whether the full model beats it is not yet measured.
+          The "why" under each grade comes from the same model (Shapley values).
         </p>
       </Card>
 
