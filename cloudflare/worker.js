@@ -26,7 +26,7 @@ export default {
       if (APP_ROUTES.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/', url), request));
       const page = await env.ASSETS.fetch(new Request(new URL('/', url))); // no conditional headers: always the full page
       const headers = new Headers(page.headers);
-      headers.set('Cache-Control', 'no-store');
+      headers.set('Cache-Control', 'no-store, no-transform'); // no-transform: Cloudflare adds no analytics script
       return new Response(page.body, { status: 404, headers });
     }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return error(405, 'Method Not Allowed');
