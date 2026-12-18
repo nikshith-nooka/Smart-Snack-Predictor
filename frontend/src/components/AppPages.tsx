@@ -18,6 +18,7 @@ import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, 
 import {
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
   SaveButton, Section, Segmented, SnackPhoto, SnackRow, SnackTile, Spinner, TileSkeleton, Toggle, inputClass, kindLabel, useToast,
+  SourceTag,
 } from './ui';
 import { PreferenceFields } from './Onboarding';
 
@@ -564,7 +565,10 @@ export const SnackDetailPage = () => {
             {d.description && <p className="mt-2 max-w-prose text-muted-foreground">{d.description}</p>}
             <div className="mt-4 flex flex-wrap items-center gap-4">
               <GradeScale grade={d.grade} size="lg" />
-              <p className="max-w-xs text-sm text-muted-foreground">{d.reason || 'Health grade from its nutrition per 100 g.'}{d.officialGrade && d.officialGrade !== d.grade ? ` The pack shows Nutri-Score ${d.officialGrade}.` : ''}</p>
+              <div className="max-w-xs space-y-2">
+                <SourceTag what="Grade" source="model" />
+                <p className="text-sm text-muted-foreground">{d.reason || 'Health grade from its nutrition per 100 g.'}{d.officialGrade && d.officialGrade !== d.grade ? ` The pack shows Nutri-Score ${d.officialGrade} (Open Food Facts).` : ''}</p>
+              </div>
             </div>
           </header>
 
@@ -989,7 +993,7 @@ export const JournalPage = () => {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ mood: Mood; snack: GeneratedSnack } | null>(null);
+  const [result, setResult] = useState<{ mood: Mood; source: 'model' | 'rules'; snack: GeneratedSnack } | null>(null);
   const rec = useRef<{ start: () => void; stop: () => void; onresult: unknown; onerror: unknown; onend: unknown } | null>(null);
 
   const mic = () => {
@@ -1013,9 +1017,9 @@ export const JournalPage = () => {
     setBusy(true); setError('');
     try {
       const r = await analyzeJournalEntry(text, profile!);
-      setResult({ mood: r.detectedMood, snack: r.suggestion });
+      setResult({ mood: r.detectedMood, source: r.moodSource, snack: r.suggestion });
       const now = new Date().toISOString();
-      addJournalEntry({ id: now, timestamp: now, text, detectedMood: r.detectedMood, suggestion: r.suggestion, moodProbabilities: r.moodProbabilities });
+      addJournalEntry({ id: now, timestamp: now, text, detectedMood: r.detectedMood, moodSource: r.moodSource, suggestion: r.suggestion, moodProbabilities: r.moodProbabilities });
       recordHistory({ source: 'Journal', label: `Feeling ${r.detectedMood.toLowerCase()}`, items: [r.suggestion], rules: r.rules, mood: r.detectedMood });
       setText('');
     } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
@@ -1023,7 +1027,7 @@ export const JournalPage = () => {
 
   return (
     <div>
-      <PageHeader title="Mood journal" subtitle="Write how you feel. We read the mood and suggest one healthy snack for it." />
+      <PageHeader title="Mood journal" subtitle="Write how you feel. Keyword rules and a trained text model read the mood, then we suggest one healthy snack for it." />
       <Card className="p-5">
         <form onSubmit={submit}>
           <label htmlFor="journal" className="mb-2 block text-sm font-semibold">How are you feeling today?</label>
@@ -1040,7 +1044,8 @@ export const JournalPage = () => {
       {result && (
         <section className="mt-6 animate-rise">
           <h2 className="text-xl font-semibold">You sound {result.mood.toLowerCase()}</h2>
-          <p className="mb-3 text-muted-foreground">{result.snack.reason}</p>
+          <div className="mt-2 flex flex-wrap gap-2"><SourceTag what="Mood" source={result.source} /><SourceTag what="Snack grade" source="model" /></div>
+          <p className="mb-3 mt-2 text-muted-foreground">{result.snack.reason}</p>
           <div className="max-w-xs"><SnackTile snack={result.snack} onOpen={() => open(result.snack, { mood: result.mood })} /></div>
         </section>
       )}
@@ -1170,7 +1175,7 @@ export const ComparePage = () => {
           </form>
           {labelResult && (
             <div className="mt-5 animate-rise rounded-tile bg-sand p-4">
-              <div className="flex items-center gap-4"><GradeScale grade={labelResult.snack.grade} /><p className="text-sm">{labelResult.snack.reason}</p></div>
+              <div className="flex items-center gap-4"><GradeScale grade={labelResult.snack.grade} /><div className="space-y-1.5"><SourceTag what="Grade" source="model" className="!bg-surface" /><p className="text-sm">{labelResult.snack.reason}</p></div></div>
               <div className="mt-3 flex gap-2">
                 <Button size="sm" variant="secondary" className="!bg-surface" onClick={() => open(labelResult.snack)}>Details</Button>
                 <Button size="sm" onClick={() => add(labelResult.snack, { name: labelResult.snack.name, nutrients: labelResult.nutrients })}>Add to comparison</Button>

@@ -61,6 +61,9 @@ const MainLayout: React.FC = () => {
 
       <main id="main" className="mx-auto max-w-6xl px-4 pb-32 pt-5 md:px-6 md:pb-16 md:pt-8">
         <Suspense fallback={<Loading />}><Outlet /></Suspense>
+        <p className="mt-12 text-center text-xs text-muted-foreground">
+          Health grades: trained model. Moods: keyword rules + trained model. <Link to="/about" className="underline hover:text-foreground">How they work</Link>
+        </p>
       </main>
 
       {/* Phones: bottom tab bar with the raised scan button. */}

@@ -93,7 +93,9 @@ export const toNutrition = (n: ApiNutrients): Nutrition => ({
 });
 
 export const toSnack = (s: ApiSnack): GeneratedSnack => {
-    const grade = s.prediction?.grade ?? s.predicted_grade ?? 'C';
+    const grade = s.prediction?.grade ?? s.predicted_grade;
+    // Never show a made-up grade: a snack without one is a broken answer from the API.
+    if (!grade) throw new Error(`The snack service sent "${s.name}" without a health grade.`);
     return {
         // Some catalogue names are all lower case ("tea matzos"): capitalise the first letter.
         name: (n => n.charAt(0).toUpperCase() + n.slice(1))(s.name),
@@ -261,10 +263,10 @@ export const generatePantrySnacks = async (items: string[], profile: UserProfile
 };
 
 export const analyzeJournalEntry = async (text: string, profile: UserProfile): Promise<Omit<JournalEntry, 'id' | 'timestamp' | 'text'> & { rules: string[] }> => {
-    const r = await post<{ mood: Mood; probabilities: Record<Mood, number>; suggestion: ApiSnack | null; rules_applied: string[] }>(
+    const r = await post<{ mood: Mood; source: 'model' | 'keywords'; probabilities: Record<Mood, number>; suggestion: ApiSnack | null; rules_applied: string[] }>(
         '/api/mood', { text, profile: profileBody(profile), seed: Date.now() % 1e6 });
     if (!r.suggestion) throw new Error('No snack fits your diet and what you avoid yet. You can change them in Settings.');
-    return { detectedMood: r.mood, moodProbabilities: r.probabilities, suggestion: toSnack(r.suggestion), rules: r.rules_applied };
+    return { detectedMood: r.mood, moodSource: r.source === 'keywords' ? 'rules' : 'model', moodProbabilities: r.probabilities, suggestion: toSnack(r.suggestion), rules: r.rules_applied };
 };
 
 export const predictLabel = async (name: string, nutrients: NutrientInput): Promise<GeneratedSnack> => {

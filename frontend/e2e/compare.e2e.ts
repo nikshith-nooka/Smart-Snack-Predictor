@@ -25,6 +25,6 @@ test('compare two snacks side by side and see the healthiest pick', async ({ pag
   await expect(best).toContainText(/peanuts/i);
   const grades = table.getByRole('row', { name: /Health grade/ }).getByRole('img');
   await expect(grades).toHaveCount(2);
-  expect((await grades.evaluateAll(els => els.map(e => e.getAttribute('aria-label')))).sort()).toEqual(['Health grade A', 'Health grade E']);
+  expect((await grades.evaluateAll(els => els.map(e => e.getAttribute('aria-label')))).sort()).toEqual(['Health grade A, from the trained model', 'Health grade E, from the trained model']);
   await expect(table.getByRole('row', { name: /^Energy/ })).toContainText(/\d+ kcal.*\d+ kcal/);
 });

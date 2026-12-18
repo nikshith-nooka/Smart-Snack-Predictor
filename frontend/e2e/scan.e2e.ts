@@ -13,7 +13,7 @@ test('a photo of a barcode finds the exact product @key', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Found it' })).toBeVisible();
   const tile = page.getByRole('article');
   await expect(tile.getByRole('heading', { name: PATTIE.name })).toBeVisible();
-  await expect(tile.getByRole('img', { name: 'Health grade E' })).toBeVisible();
+  await expect(tile.getByRole('img', { name: 'Health grade E, from the trained model' })).toBeVisible();
   await tile.getByRole('heading', { name: PATTIE.name }).getByRole('button').click();
   await expect(page).toHaveURL(new RegExp(`/snack/${PATTIE.code}$`));
 });

@@ -42,6 +42,6 @@ test('the mood journal reads the mood from what you write and suggests one healt
   await expect(page.getByRole('heading', { name: 'You sound stressed' })).toBeVisible();
   const tile = page.getByRole('article');
   await expect(tile).toHaveCount(1);
-  await expect(tile.getByRole('img', { name: /^Health grade [AB]$/ })).toBeVisible(); // a Healthy pick: grade A or B
+  await expect(tile.getByRole('img', { name: /^Health grade [AB], from the trained model$/ })).toBeVisible(); // a Healthy pick: grade A or B
   await expect(page.getByRole('heading', { name: 'Past entries' })).toBeVisible();
 });

@@ -128,12 +128,22 @@ export const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void
 const GRADE_BG: Record<Grade, string> = { A: 'bg-grade-a text-white', B: 'bg-grade-b text-[#10240a]', C: 'bg-grade-c text-[#2b2300]', D: 'bg-grade-d text-[#2a1400]', E: 'bg-grade-e text-white' };
 
 export const GradeBadge: React.FC<{ grade: Grade; className?: string }> = ({ grade, className = 'h-8 w-8 text-base' }) => (
-  <span className={cx('inline-grid shrink-0 place-items-center rounded-[0.6rem] font-display font-bold', GRADE_BG[grade], className)} role="img" aria-label={`Health grade ${grade}`}>{grade}</span>
+  <span className={cx('inline-grid shrink-0 place-items-center rounded-[0.6rem] font-display font-bold', GRADE_BG[grade], className)} role="img" aria-label={`Health grade ${grade}, from the trained model`} title="Health grade from the trained model">{grade}</span>
+);
+
+/** Where a result came from. Every grade, mood or suggestion on screen says so (see /about). */
+export type ResultSource = 'model' | 'rules' | 'rules+model';
+const SOURCE_TEXT: Record<ResultSource, string> = { model: 'Trained model', rules: 'Keyword rules', 'rules+model': 'Keyword rules + trained model' };
+export const SourceTag: React.FC<{ source: ResultSource; what?: string; className?: string }> = ({ source, what, className }) => (
+  <Link to="/about" className={cx('inline-flex items-center gap-1.5 rounded-full bg-sand px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground', className)}>
+    <span aria-hidden="true" className={cx('h-1.5 w-1.5 rounded-full', source === 'model' ? 'bg-primary' : 'bg-accent')} />
+    {what ? `${what}: ` : ''}{SOURCE_TEXT[source]}
+  </Link>
 );
 
 /** The A to E strip with the snack's own letter raised, like the label on a pack. */
 export const GradeScale: React.FC<{ grade: Grade; size?: 'sm' | 'lg' }> = ({ grade, size = 'sm' }) => (
-  <div className="flex items-end" role="img" aria-label={`Health grade ${grade} on a scale from A (best) to E`}>
+  <div className="flex items-end" role="img" aria-label={`Health grade ${grade} on a scale from A (best) to E, from the trained model`}>
     {(['A', 'B', 'C', 'D', 'E'] as Grade[]).map((g, i) => (
       <span key={g} aria-hidden="true" className={cx('grid place-items-center font-display font-bold transition-transform', GRADE_BG[g],
         g === grade

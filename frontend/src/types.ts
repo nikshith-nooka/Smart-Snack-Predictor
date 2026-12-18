@@ -190,6 +190,7 @@ export interface JournalEntry {
   suggestion: GeneratedSnack;
   timestamp: string;
   moodProbabilities?: Partial<Record<Mood, number>>;
+  moodSource?: 'model' | 'rules'; // missing on entries saved before it was recorded
 }
 
 export interface SavedSnack {
