@@ -81,7 +81,8 @@ export const WelcomePage = () => {
             <Button size="lg" className="animate-pulse-glow" onClick={() => navigate('/signup')}>Create an account</Button>
             <Button size="lg" variant="secondary" onClick={() => navigate('/login')}>Log in</Button>
           </div>
-          <button type="button" onClick={() => { continueAsGuest(); navigate('/setup'); }} className="mt-4 text-sm font-semibold text-primary underline decoration-primary/40 hover:decoration-primary">Continue without an account</button>
+          <button type="button" onClick={continueAsGuest} className="mt-4 text-sm font-semibold text-primary underline decoration-primary/40 hover:decoration-primary">Continue without an account</button>
+          <Link to="/about" className="mt-3 block text-sm text-muted-foreground underline hover:text-foreground">How the grades work</Link>
           <p className="mt-8 max-w-md text-xs text-muted-foreground">Photos: USDA MyPlate Kitchen. Not an endorsement by USDA. Accounts are kept in this browser only.</p>
         </div>
       </div>
@@ -99,6 +100,7 @@ export const AuthPage: React.FC<{ mode: 'signup' | 'login' }> = ({ mode }) => {
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const signup = mode === 'signup';
+  const { search } = useLocation(); // keeps ?next= when switching between log in and sign up
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,11 +111,8 @@ export const AuthPage: React.FC<{ mode: 'signup' | 'login' }> = ({ mode }) => {
         const problem = signUpProblem(localStorage, name, email, password);
         if (problem) { setError(problem); return; }
         await signUp(name, email, password);
-        toast('Account created');
-        navigate('/setup');
-      } else if (await logInWith(email, password)) {
-        navigate('/home');
-      } else {
+        toast('Account created'); // PublicOnly moves on to setup, keeping ?next=
+      } else if (!(await logInWith(email, password))) {
         setError({ message: "That email and password don't match an account on this device." });
       }
     } catch (err) {
@@ -146,9 +145,9 @@ export const AuthPage: React.FC<{ mode: 'signup' | 'login' }> = ({ mode }) => {
           <Button type="submit" size="lg" className="w-full" loading={busy}>{signup ? 'Create account' : 'Log in'}</Button>
         </form>
         <p className="mt-6 text-center text-sm text-muted-foreground">
-          {signup ? <>Already have one? <Link to="/login" className="font-semibold text-primary underline">Log in</Link></> : <>New here? <Link to="/signup" className="font-semibold text-primary underline">Create an account</Link></>}
+          {signup ? <>Already have one? <Link to={{ pathname: '/login', search }} className="font-semibold text-primary underline">Log in</Link></> : <>New here? <Link to={{ pathname: '/signup', search }} className="font-semibold text-primary underline">Create an account</Link></>}
         </p>
-        <p className="mt-2 text-center text-sm"><button type="button" onClick={() => { continueAsGuest(); navigate('/setup'); }} className="font-semibold text-muted-foreground underline hover:text-foreground">Continue without an account</button></p>
+        <p className="mt-2 text-center text-sm"><button type="button" onClick={continueAsGuest} className="font-semibold text-muted-foreground underline hover:text-foreground">Continue without an account</button></p>
       </div>
     </div>
   );

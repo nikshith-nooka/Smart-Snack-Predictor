@@ -1,5 +1,7 @@
-import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useRef } from 'react';
+import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
+import { AboutPage } from './components/AboutPage';
+import { PageMeta } from './components/PageMeta';
 import { useUser } from './contexts/AppContext';
 import {
   ChallengesPage, ComparePage, DiscoverPage, HistoryPage, HomePage, IdeasPage, JournalPage, LogPage, MorePage, PageNotFound,
@@ -81,19 +83,42 @@ const MainLayout: React.FC = () => {
   );
 };
 
-/** Signed in (or guest) and set up: the app. Otherwise the welcome or setup screens. */
+/** Only same-site paths: `?next=//evil.example` or `?next=https://…` must not become a redirect. */
+export const safeNext = (raw: string | null | undefined): string =>
+  raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/home';
+
+/** Signed in (or guest) and set up: the app. Arriving logged out: the log-in page, which comes back here afterwards.
+ * Logging out or deleting your data here (the session ends while the app is open): the start page. */
 const Protected: React.FC = () => {
   const { session, profile } = useUser();
-  const location = useLocation();
-  if (!session) return <Navigate to="/" replace />;
-  if (!profile?.setupDone) return <Navigate to="/setup" replace state={{ from: location.pathname }} />;
+  const { pathname, search } = useLocation();
+  const hadSession = useRef(!!session);
+  if (session) hadSession.current = true;
+  const here = pathname + search;
+  if (!session) return <Navigate to={hadSession.current ? '/' : `/login?next=${encodeURIComponent(here)}`} replace />;
+  if (!profile?.setupDone) return <Navigate to="/setup" replace state={{ from: here }} />;
   return <MainLayout />;
 };
 
+/** Welcome, log in, sign up. Once a session starts (log in, sign up or guest), this is the one place that moves
+ * the person on: to `?next=` (setup first if needed), else Home. */
 const PublicOnly: React.FC<{ children: React.ReactElement }> = ({ children }) => {
   const { session, profile } = useUser();
-  if (session) return <Navigate to={profile?.setupDone ? '/home' : '/setup'} replace />;
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
+  if (session) return profile?.setupDone ? <Navigate to={next} replace /> : <Navigate to="/setup" replace state={{ from: next }} />;
   return children;
+};
+
+/** Pages open to everyone (404, About): inside the app's frame when set up, otherwise on their own. */
+const OpenLayout: React.FC = () => {
+  const { session, profile } = useUser();
+  if (session && profile?.setupDone) return <MainLayout />;
+  return (
+    <main id="main" className="mx-auto min-h-dvh max-w-3xl bg-background px-5 py-8">
+      <Suspense fallback={<Loading />}><Outlet /></Suspense>
+    </main>
+  );
 };
 
 const SetupGate: React.FC = () => {
@@ -104,6 +129,7 @@ const SetupGate: React.FC = () => {
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <PageMeta />
       <Routes>
         <Route path="/" element={<PublicOnly><WelcomePage /></PublicOnly>} />
         <Route path="/signup" element={<PublicOnly><AuthPage mode="signup" /></PublicOnly>} />
@@ -129,6 +155,9 @@ export default function App() {
           <Route path="/challenges" element={<ChallengesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/more" element={<MorePage />} />
+        </Route>
+        <Route element={<OpenLayout />}>
+          <Route path="/about" element={<AboutPage />} />
           <Route path="*" element={<PageNotFound />} />
         </Route>
       </Routes>
