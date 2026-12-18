@@ -5,6 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 // outbound request, the Open Food Facts photo proxy, is pointed at a closed local port, so product photos fall back
 // to the placeholder. Run with `npm run e2e`; PYTHON picks the interpreter (default backend/.venv/bin/python).
 const API_PORT = 8765;
+const WORKER_PORT = 8766;
 const WEB_PORT = 4317;
 const CI = !!process.env.CI;
 
@@ -49,9 +50,18 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
+      // The Cloudflare Worker in front of the API, as in production: accounts and history from a fresh local D1.
+      command: 'node dev.mjs',
+      cwd: '../cloudflare',
+      url: `http://127.0.0.1:${WORKER_PORT}/api/auth/me`,
+      env: { API_URL: `http://127.0.0.1:${API_PORT}`, PORT: String(WORKER_PORT), SITE_ORIGINS: `http://127.0.0.1:${WEB_PORT}` },
+      reuseExistingServer: !CI,
+      timeout: 60_000,
+    },
+    {
       command: `npm run build && npx vite preview --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
       url: `http://127.0.0.1:${WEB_PORT}`,
-      env: { API_URL: `http://127.0.0.1:${API_PORT}` },
+      env: { API_URL: `http://127.0.0.1:${WORKER_PORT}` },
       reuseExistingServer: !CI,
       timeout: 180_000,
     },

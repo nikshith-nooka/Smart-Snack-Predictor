@@ -1,4 +1,4 @@
-import { expect, startAsGuest, test } from './app';
+import { expect, startAsGuest, test, uniqueEmail } from './app';
 
 // Every page has its own URL: opened directly or refreshed, logged in or out, it lands where it should.
 
@@ -21,9 +21,10 @@ test('a logged-out deep link goes to log in, then back to the page asked for @ke
 });
 
 test('log in returns to the page asked for', async ({ page }) => {
+  const email = uniqueEmail('routing');
   await page.goto('/signup');
   await page.getByLabel('Name').fill('Routing Test');
-  await page.getByLabel('Email').fill('routing@example.com');
+  await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill('correct horse battery');
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('button', { name: 'Skip setup' }).click();
@@ -34,7 +35,7 @@ test('log in returns to the page asked for', async ({ page }) => {
 
   await page.goto('/history');
   await expect(page).toHaveURL(/\/login\?next=%2Fhistory$/);
-  await page.getByLabel('Email').fill('routing@example.com');
+  await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill('correct horse battery');
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page).toHaveURL(/\/history$/);

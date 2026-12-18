@@ -39,3 +39,6 @@ export async function startAsGuest(page: Page) {
 
 /** The peppermint pattie in the fixture catalogue: grade E, with healthier swaps in the same category. */
 export const PATTIE = { code: '0034000229277', name: 'Chocolate candy covered peppermint pattie' }; // as the app shows it
+
+/** A fresh email per test run: accounts now live in one database shared by every browser in the run. */
+export const uniqueEmail = (name: string) => `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;

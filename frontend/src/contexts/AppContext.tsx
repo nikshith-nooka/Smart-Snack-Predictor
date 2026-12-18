@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Challenge, GeneratedSnack, HistoryEntry, JournalEntry, LoggedSnack, SavedSnack, SnackDetails, TasteEvent, TasteResets, TasteSignals, UserProfile } from '../types';
-import { createAccount, dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, logIn, migrateLegacy, setSession, type DataKey } from '../lib/accounts';
+import { DATA_KEYS, dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, migrateLegacy, setSession, type DataKey } from '../lib/accounts';
+import * as server from '../lib/server';
 import { addHistory, addTasteEvent, applySnackToChallenges, emptyProfile, healthyStreakDays, normaliseProfile, snackKey, tasteId, tasteSignals, toggleSaved, weekId, weeklyChallenges } from '../lib/rules';
 import { forgetOfflineCopies, markSynced } from '../lib/offline';
 
@@ -32,7 +33,8 @@ type UserContextType = {
   logInWith: (email: string, password: string) => Promise<boolean>;
   continueAsGuest: () => void;
   logOut: () => void;
-  deleteMyData: () => void;
+  /** false when the server could not delete the account (nothing is deleted then). */
+  deleteMyData: () => Promise<boolean>;
   downloadMyData: () => void;
   setProfile: (profile: UserProfile) => void;
   updateProfile: (patch: Partial<UserProfile>) => void;
@@ -75,11 +77,23 @@ const write = (key: string, value: unknown) => {
   try { kv.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked: keep working for this session */ }
 };
 
+const USER = 'ss.user'; // the signed-in user's id, name and email (never a token: the session is an HttpOnly cookie)
+
 const sessionFor = (id: string | null): Session | null => {
   if (!id) return null;
   if (id === GUEST) return { id, name: 'Guest' };
-  const a = listAccounts(kv).find(x => x.id === id);
-  return a ? { id: a.id, name: a.name, email: a.email } : null;
+  const u = read<server.ServerUser | null>(USER, null);
+  return u && u.id === id ? u : null;
+};
+
+/** An account made in this browser before accounts moved to the server: its data moves to the new account once. */
+const adoptLocalAccount = (email: string, id: string) => {
+  const old = listAccounts(kv).find(a => a.email === email.trim().toLowerCase());
+  if (!old || old.id === id || kv.getItem(dataKey(id, 'profile')) !== null) return;
+  for (const k of DATA_KEYS) {
+    const v = kv.getItem(dataKey(old.id, k));
+    if (v !== null) kv.setItem(dataKey(id, k), v);
+  }
 };
 
 type UserData = {
@@ -134,26 +148,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [sessionId]);
 
   const startSession = (id: string) => { setSession(kv, id); setSessionId(id); };
+  const startServerSession = (u: server.ServerUser) => {
+    write(USER, u);
+    adoptLocalAccount(u.email, u.id);
+    if (kv.getItem(dataKey(u.id, 'profile')) === null) write(dataKey(u.id, 'profile'), emptyProfile(u.name));
+    startSession(u.id);
+  };
+  const isServerUser = !!sessionId && sessionId !== GUEST;
+
+  // On start: ask the server who is signed in (the cookie may have expired, or been set on another visit).
+  // Offline: carry on as the remembered user.
+  useEffect(() => {
+    if (sessionId === GUEST) return;
+    let live = true;
+    void server.currentUser().then(u => {
+      if (!live || u === 'offline') return;
+      if (u) { if (u.id !== sessionId) startServerSession(u); }
+      else if (sessionId) { kv.removeItem(USER); setSession(kv, null); setSessionId(null); }
+    });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signUp = async (name: string, email: string, password: string) => {
-    const a = await createAccount(kv, name, email, password);
-    write(dataKey(a.id, 'profile'), emptyProfile(a.name));
-    startSession(a.id);
+    startServerSession(await server.signUp(name, email, password));
   };
   const logInWith = async (email: string, password: string) => {
-    const a = await logIn(kv, email, password);
-    if (a) startSession(a.id);
-    return !!a;
+    const u = await server.logIn(email, password);
+    if (u) startServerSession(u);
+    return !!u;
   };
   const continueAsGuest = () => {
     if (!read(dataKey(GUEST, 'profile'), null)) write(dataKey(GUEST, 'profile'), emptyProfile(''));
     startSession(GUEST);
   };
-  const logOut = () => { setSession(kv, null); void forgetOfflineCopies(['home-picks']); setSessionId(null); }; // the next person's Home starts empty
-  const deleteMyData = () => { if (sessionId) deleteAccountData(kv, sessionId); void forgetOfflineCopies(); setSessionId(null); };
+  const logOut = () => {
+    if (isServerUser) { void server.logOut(); kv.removeItem(USER); }
+    setSession(kv, null); void forgetOfflineCopies(['home-picks']); setSessionId(null); // the next person's Home starts empty
+  };
+  const deleteMyData = async () => {
+    if (isServerUser) {
+      try { await server.deleteAccount(); } catch { return false; } // account and history stay until the server confirms
+      kv.removeItem(USER);
+    }
+    if (sessionId) deleteAccountData(kv, sessionId);
+    void forgetOfflineCopies(); setSessionId(null);
+    return true;
+  };
   const downloadMyData = () => {
-    if (!sessionId) return;
-    const blob = new Blob([JSON.stringify(exportData(kv, sessionId), null, 2)], { type: 'application/json' });
+    if (!sessionId || !session) return;
+    const data = { ...exportData(kv, sessionId), account: { name: session.name, email: session.email } };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement('a'), { href: url, download: 'smart-snack-data.json' });
     a.click();
@@ -193,8 +237,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordHistory = useCallback((e: Omit<HistoryEntry, 'id' | 'at'>) => {
     const at = new Date().toISOString();
     update('history', h => addHistory(h, { ...e, id: at, at }));
-  }, [update]);
-  const clearHistory = () => persist('history', []);
+    if (isServerUser) void server.saveHistory(e).catch(() => undefined); // this device keeps its copy either way
+  }, [update, isServerUser]);
+  const clearHistory = () => { persist('history', []); if (isServerUser) void server.clearHistory().catch(() => undefined); };
 
   const taste = useMemo(() => tasteSignals(data.saved, data.loggedSnacks, data.viewed, data.dismissed, data.tasteResets),
     [data.saved, data.loggedSnacks, data.viewed, data.dismissed, data.tasteResets]);

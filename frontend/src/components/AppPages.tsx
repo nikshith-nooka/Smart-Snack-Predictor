@@ -14,7 +14,9 @@ import type { CompareInput, DiscoverResult, NutrientInput, TasteFeature } from '
 import { findLocalSnack, hasCachedSnackPage, isSavedEarlier, offlineSnacks, pendingOffline, swapCandidates, useOnline } from '../lib/offline';
 import { InstallCard, OfflineState } from './Offline';
 import { amount, avoidProblem, CATEGORIES, categoryLabel, dailyCalorieGoal, hasTaste, labelProblem, snackCalories, snackKey, whyThisPick } from '../lib/rules';
-import type { ActivityLevel, Category, GeneratedSnack, Grade, Mood, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, UserProfile } from '../types';
+import type { ActivityLevel, Category, GeneratedSnack, Grade, HistoryEntry, Mood, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, UserProfile } from '../types';
+import { GUEST } from '../lib/accounts';
+import { loadHistory } from '../lib/server';
 import {
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
   SaveButton, Section, Segmented, SnackPhoto, SnackRow, SnackTile, Spinner, TileSkeleton, Toggle, inputClass, kindLabel, useToast,
@@ -708,14 +710,29 @@ export const SavedPage = () => {
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 export const HistoryPage = () => {
-  const { history, clearHistory } = useUser();
+  const { history: onDevice, clearHistory, session } = useUser();
   const open = useOpenSnack();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
+  // Signed in: the account's history from the server (every device). Guest, or the server out of reach: this device's.
+  const account = !!session && session.id !== GUEST;
+  const [saved, setSaved] = useState<HistoryEntry[] | null>(null);
+  const [where, setWhere] = useState<'account' | 'device'>(account ? 'account' : 'device');
+  useEffect(() => {
+    if (!account) return;
+    let live = true;
+    loadHistory().then(h => { if (live) { setSaved(h); setWhere('account'); } }, () => { if (live) setWhere('device'); });
+    return () => { live = false; };
+  }, [account]);
+  const history = where === 'account' && saved ? saved : onDevice;
+  if (account && where === 'account' && !saved) return <Loading />;
   return (
     <div>
       <PageHeader title="Suggestion history" subtitle="Every set of ideas you were shown, so you can find one again."
-        action={history.length ? <Button variant={confirm ? 'danger' : 'ghost'} size="sm" onClick={() => (confirm ? (clearHistory(), setConfirm(false)) : setConfirm(true))}>{confirm ? 'Tap again to clear' : 'Clear'}</Button> : undefined} />
+        action={history.length ? <Button variant={confirm ? 'danger' : 'ghost'} size="sm" onClick={() => (confirm ? (clearHistory(), setSaved([]), setConfirm(false)) : setConfirm(true))}>{confirm ? 'Tap again to clear' : 'Clear'}</Button> : undefined} />
+      <p className="-mt-3 mb-5 text-sm text-muted-foreground">
+        {where === 'account' ? 'Saved to your account.' : account ? "Can't reach your account, so this is what this device kept." : <>Kept in this browser only. <Link to="/login?next=%2Fhistory" className="font-semibold text-primary underline">Log in</Link> to keep it with your account.</>}
+      </p>
       {history.length ? (
         <ol className="space-y-4">
           {history.map(h => (
@@ -1361,12 +1378,12 @@ export const SettingsPage = () => {
 
       <Card className="mt-6 p-5 md:p-6">
         <h2 className="font-display text-xl font-semibold">Account and data</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{guest ? 'You are using Smart Snack without an account. Your data is kept in this browser.' : `Signed in as ${session?.name} (${session?.email}). Accounts are kept in this browser only.`}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{guest ? 'You are using Smart Snack without an account. Your data is kept in this browser.' : `Signed in as ${session?.name} (${session?.email}). Your suggestion history is saved to your account; everything else stays in this browser.`}</p>
         <p className="mt-2 text-sm text-muted-foreground">Your password stops someone opening your account in this app. What you save isn't encrypted, though: anyone who can get into this browser's files could read it, so use your own browser profile on a shared computer.</p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Button variant="secondary" onClick={downloadMyData}><DownloadIcon className="h-4 w-4" />Download my data</Button>
           <Button variant="secondary" onClick={logOut}><LogOutIcon className="h-4 w-4" />{guest ? 'Leave guest mode' : 'Log out'}</Button>
-          <Button variant="danger" onClick={() => (confirmDelete ? deleteMyData() : setConfirmDelete(true))}><Trash2Icon className="h-4 w-4" />{confirmDelete ? 'Tap again to delete everything' : guest ? 'Clear guest data' : 'Delete my account'}</Button>
+          <Button variant="danger" onClick={() => (confirmDelete ? void deleteMyData().then(ok => { if (!ok) { setConfirmDelete(false); toast("Couldn't reach Smart Snack, so nothing was deleted. Try again when you're online."); } }) : setConfirmDelete(true))}><Trash2Icon className="h-4 w-4" />{confirmDelete ? 'Tap again to delete everything' : guest ? 'Clear guest data' : 'Delete my account'}</Button>
         </div>
         {confirmDelete && <p className="mt-2 text-sm text-danger">This removes your profile, log, saved snacks, history, journal and taste from this browser. It can't be undone.</p>}
       </Card>

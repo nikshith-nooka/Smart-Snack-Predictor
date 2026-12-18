@@ -6,6 +6,7 @@ import type { Budget, Category, DietaryPreference, Goal, Grade, UserProfile } fr
 import { ALLERGY_CHOICES, avoidProblem, CATEGORIES, emptyProfile, parseList } from '../lib/rules';
 import { getSnackDetails } from '../lib/api';
 import { signUpProblem } from '../lib/accounts';
+import { AccountError } from '../lib/server';
 import { Button, Chip, Field, GradeBadge, IconButton, Segmented, inputClass, useToast } from './ui';
 import { ChevronLeftIcon, LeafIcon, ScanIcon, SparklesIcon } from '../constants';
 import bruschetta from '../assets/photos/avocado-breakfast-bruschetta.jpg';
@@ -83,7 +84,7 @@ export const WelcomePage = () => {
           </div>
           <button type="button" onClick={continueAsGuest} className="mt-4 text-sm font-semibold text-primary underline decoration-primary/40 hover:decoration-primary">Continue without an account</button>
           <Link to="/about" className="mt-3 block text-sm text-muted-foreground underline hover:text-foreground">How the grades work</Link>
-          <p className="mt-8 max-w-md text-xs text-muted-foreground">Photos: USDA MyPlate Kitchen. Not an endorsement by USDA. Accounts are kept in this browser only.</p>
+          <p className="mt-8 max-w-md text-xs text-muted-foreground">Photos: USDA MyPlate Kitchen. Not an endorsement by USDA. Without an account, everything stays in this browser. An account also keeps your suggestion history on our server.</p>
         </div>
       </div>
     </div>
@@ -108,15 +109,15 @@ export const AuthPage: React.FC<{ mode: 'signup' | 'login' }> = ({ mode }) => {
     setBusy(true);
     try {
       if (signup) {
-        const problem = signUpProblem(localStorage, name, email, password);
+        const problem = signUpProblem(name, email, password);
         if (problem) { setError(problem); return; }
         await signUp(name, email, password);
         toast('Account created'); // PublicOnly moves on to setup, keeping ?next=
       } else if (!(await logInWith(email, password))) {
-        setError({ message: "That email and password don't match an account on this device." });
+        setError({ message: "That email and password don't match an account." });
       }
     } catch (err) {
-      setError({ message: (err as Error).message });
+      setError(err instanceof AccountError ? { field: err.field, message: err.message } : { message: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -128,7 +129,7 @@ export const AuthPage: React.FC<{ mode: 'signup' | 'login' }> = ({ mode }) => {
       <div className="mx-auto max-w-md">
         <IconButton label="Back to welcome" onClick={() => navigate('/')} className="-ml-2 bg-surface shadow-lift"><ChevronLeftIcon /></IconButton>
         <h1 className="mt-6 text-[2rem] font-bold">{signup ? 'Create your account' : 'Welcome back'}</h1>
-        <p className="mt-1 text-muted-foreground">{signup ? 'Your account and everything you save stay in this browser.' : 'Log in with the email you signed up with on this device.'}</p>
+        <p className="mt-1 text-muted-foreground">{signup ? 'Your suggestion history is kept with your account, so you can see it on any device.' : 'Log in with the email you signed up with.'}</p>
         <form onSubmit={submit} noValidate className="mt-8 space-y-5">
           {signup && (
             <Field label="Your name" htmlFor="name" error={error?.field === 'name' ? error.message : undefined}>

@@ -1,6 +1,7 @@
-import { test, expect } from './app';
+import { test, expect, uniqueEmail } from './app';
 
 test('first visit: sign up, answer setup with a diet and allergies, and the answers drive the app @key', async ({ page, isMobile }) => {
+  const email = uniqueEmail('asha');
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Know your snack before the first bite.' })).toBeVisible();
   // The hero grades come from the API (recipes in the fixture kitchen), not from the page.
@@ -8,7 +9,7 @@ test('first visit: sign up, answer setup with a diet and allergies, and the answ
 
   await page.getByRole('button', { name: 'Create an account' }).click();
   await page.getByLabel('Your name').fill('Asha Rao');
-  await page.getByLabel('Email').fill('asha@example.com');
+  await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill('short');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.locator('#password-error')).toBeVisible(); // under 8 characters is refused
@@ -44,5 +45,5 @@ test('first visit: sign up, answer setup with a diet and allergies, and the answ
   await expect(page.getByRole('button', { name: 'Vegan', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Peanuts', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Other allergies')).toHaveValue('mustard');
-  await expect(page.getByText('Signed in as Asha Rao (asha@example.com).')).toBeVisible();
+  await expect(page.getByText(`Signed in as Asha Rao (${email}).`, { exact: false })).toBeVisible();
 });

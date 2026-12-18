@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAccount, dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, logIn, migrateLegacy, signUpProblem, type KV } from './accounts';
+import { dataKey, deleteAccountData, exportData, getSession, GUEST, listAccounts, migrateLegacy, signUpProblem, type Account, type KV } from './accounts';
 
 const memory = (): KV => {
   const m = new Map<string, string>();
@@ -9,34 +9,25 @@ const memory = (): KV => {
   };
 };
 
+/** An account made in this browser before accounts moved to the server. */
+const legacyAccount = (kv: KV, name: string, email: string): Account => {
+  const a: Account = { id: crypto.randomUUID(), name, email, salt: 'c2FsdA==', hash: 'LEGACY-PBKDF2-HASH', createdAt: '2026-01-01T00:00:00.000Z' };
+  kv.setItem('ss.accounts', JSON.stringify([...listAccounts(kv), a]));
+  return a;
+};
+
 describe('local accounts', () => {
-  it('stores a salted hash, never the password, and logs in only with the right one', async () => {
-    const kv = memory();
-    const a = await createAccount(kv, 'Sam', 'Sam@Example.com', 'correct horse');
-    const stored = JSON.stringify(listAccounts(kv));
-    expect(stored).not.toContain('correct horse');
-    expect(a.email).toBe('sam@example.com');
-    expect((await logIn(kv, 'sam@example.com ', 'correct horse'))?.id).toBe(a.id);
-    expect(await logIn(kv, 'sam@example.com', 'wrong horse')).toBeNull();
-    expect(await logIn(kv, 'nobody@example.com', 'correct horse')).toBeNull();
-    const b = await createAccount(kv, 'Kim', 'kim@example.com', 'correct horse');
-    expect(b.hash).not.toBe(a.hash); // different salt
+  it('explains what is wrong with a sign-up form', () => {
+    expect(signUpProblem('', 'x@y.z', '12345678')?.field).toBe('name');
+    expect(signUpProblem('A', 'not-an-email', '12345678')?.field).toBe('email');
+    expect(signUpProblem('A', 'a@b.co', 'short')?.field).toBe('password');
+    expect(signUpProblem('A', 'a@b.co', 'long enough')).toBeNull();
   });
 
-  it('explains what is wrong with a sign-up form', async () => {
+  it('exports and deletes one account without touching another', () => {
     const kv = memory();
-    await createAccount(kv, 'Sam', 'sam@example.com', '12345678');
-    expect(signUpProblem(kv, '', 'x@y.z', '12345678')?.field).toBe('name');
-    expect(signUpProblem(kv, 'A', 'not-an-email', '12345678')?.field).toBe('email');
-    expect(signUpProblem(kv, 'A', 'SAM@example.com', '12345678')?.message).toMatch(/already/);
-    expect(signUpProblem(kv, 'A', 'a@b.co', 'short')?.field).toBe('password');
-    expect(signUpProblem(kv, 'A', 'a@b.co', 'long enough')).toBeNull();
-  });
-
-  it('exports and deletes one account without touching another', async () => {
-    const kv = memory();
-    const a = await createAccount(kv, 'Sam', 'sam@example.com', '12345678');
-    const b = await createAccount(kv, 'Kim', 'kim@example.com', '12345678');
+    const a = legacyAccount(kv, 'Sam', 'sam@example.com');
+    const b = legacyAccount(kv, 'Kim', 'kim@example.com');
     kv.setItem(dataKey(a.id, 'saved'), JSON.stringify([{ snack: { name: 'Apple' } }]));
     kv.setItem(dataKey(b.id, 'saved'), JSON.stringify([]));
     const out = exportData(kv, a.id);
