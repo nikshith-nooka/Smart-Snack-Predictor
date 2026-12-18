@@ -12,6 +12,10 @@ async function visitorId(ip, secret) {
   return [...new Uint8Array(mac, 0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** The app's screens (frontend/src/App.tsx; worker.test.mjs keeps the two in step). Any other path still gets the app,
+ * which shows its "page not found" screen, but with status 404 so search engines and link checkers see a real 404. */
+export const APP_ROUTES = /^\/(|signup|login|setup|home|dashboard|discover|ideas|generator|scan|scanner|snack\/[^/]+|saved|history|log|stats|analytics|pantry|journal|compare|challenges|settings|more|about)\/?$/;
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -19,7 +23,11 @@ export default {
       // Only paths with no file get here. A missing file must be a 404 (the service worker would keep the app's page as that
       // file); anything else is a screen of the app.
       if (/\.[^/]*$/.test(url.pathname)) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
-      return env.ASSETS.fetch(new Request(new URL('/', url), request));
+      if (APP_ROUTES.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/', url), request));
+      const page = await env.ASSETS.fetch(new Request(new URL('/', url))); // no conditional headers: always the full page
+      const headers = new Headers(page.headers);
+      headers.set('Cache-Control', 'no-store');
+      return new Response(page.body, { status: 404, headers });
     }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return error(405, 'Method Not Allowed');
     const visitor = await visitorId(request.headers.get('CF-Connecting-IP') ?? 'unknown', env.SNACK_PROXY_SECRET || 'local');

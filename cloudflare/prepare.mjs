@@ -8,7 +8,7 @@ const DOMAIN = 'nikshith.cv';
 const API = 'https://nikki-nooka-smart-snack-api.hf.space';
 // The D1 database for accounts and history: `npx wrangler@4 d1 create smartsnack` prints this id (not a secret).
 // Empty: the site still works, and /api/auth/* and /api/history answer 503.
-const D1_ID = '';
+const D1_ID = 'd8620d17-08f1-4ff1-81e3-8d9510fb65b3';
 
 const root = resolve(import.meta.dirname, '..');
 const dist = join(root, 'frontend', 'dist');

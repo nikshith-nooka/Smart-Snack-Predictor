@@ -159,3 +159,13 @@ test('log out ends the session; deleting the account deletes its history', async
   assert.equal((await db.prepare('SELECT count(*) AS n FROM history WHERE user_id = ?1').bind(id).first()).n, 0);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM sessions WHERE user_id = ?1').bind(id).first()).n, 0);
 });
+
+test("the Worker's list of app screens matches App.tsx, so only unknown paths get a 404", async () => {
+  const { APP_ROUTES } = await import('./worker.js');
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../frontend/src/App.tsx', import.meta.url), 'utf8');
+  const paths = [...app.matchAll(/<Route path="([^"]+)"/g)].map(m => m[1]).filter(p => p !== '*');
+  assert.ok(paths.length > 20);
+  for (const p of paths) assert.ok(APP_ROUTES.test(p.replace(/:[^/]+/g, '123')), `${p} is an app screen but would get a 404`);
+  for (const p of ['/no-such-page', '/snack', '/snack/1/2', '/home/x', '//about']) assert.ok(!APP_ROUTES.test(p), `${p} should be a 404`);
+});
