@@ -1,0 +1,256 @@
+{
+  "trained_at": "2026-12-18",
+  "sample": {
+    "snack_rows_streamed": 50000,
+    "note": "first rows of the export, not random; pipeline check only"
+  },
+  "features": [
+    "energy_kcal",
+    "fat",
+    "saturated_fat",
+    "carbohydrates",
+    "sugars",
+    "fiber",
+    "proteins",
+    "salt",
+    "fruits_veg_legumes"
+  ],
+  "fvl_fill_rate": 0.26606118300872206,
+  "label": "nutriscore_grade (official Open Food Facts value)",
+  "split": {
+    "train": 27206,
+    "validation": 5830,
+    "test": 5831,
+    "seed": 42
+  },
+  "class_counts": {
+    "a": 1122,
+    "b": 516,
+    "c": 3474,
+    "d": 11593,
+    "e": 22162
+  },
+  "validation": {
+    "logistic_regression": {
+      "accuracy": 0.816295025728988,
+      "macro_f1": 0.6292774877655894,
+      "roc_auc_ovr_macro": 0.9544760902274485,
+      "within_one_grade": 0.9809605488850772,
+      "fit_seconds": 0.2,
+      "per_class": {
+        "a": {
+          "precision": 0.5343137254901961,
+          "recall": 0.6488095238095238,
+          "f1-score": 0.5860215053763441,
+          "support": 168.0
+        },
+        "b": {
+          "precision": 0.21287128712871287,
+          "recall": 0.5512820512820513,
+          "f1-score": 0.30714285714285716,
+          "support": 78.0
+        },
+        "c": {
+          "precision": 0.5256198347107438,
+          "recall": 0.6103646833013435,
+          "f1-score": 0.5648312611012434,
+          "support": 521.0
+        },
+        "d": {
+          "precision": 0.7636572742955722,
+          "recall": 0.7636572742955722,
+          "f1-score": 0.7636572742955722,
+          "support": 1739.0
+        },
+        "e": {
+          "precision": 0.9613636363636363,
+          "recall": 0.8907942238267148,
+          "f1-score": 0.9247345409119301,
+          "support": 3324.0
+        }
+      }
+    },
+    "random_forest": {
+      "accuracy": 0.916123499142367,
+      "macro_f1": 0.7787722502480461,
+      "roc_auc_ovr_macro": 0.9880279339979406,
+      "within_one_grade": 0.9862778730703259,
+      "fit_seconds": 0.5,
+      "per_class": {
+        "a": {
+          "precision": 0.6978021978021978,
+          "recall": 0.7559523809523809,
+          "f1-score": 0.7257142857142858,
+          "support": 168.0
+        },
+        "b": {
+          "precision": 0.4297520661157025,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.5226130653266332,
+          "support": 78.0
+        },
+        "c": {
+          "precision": 0.75,
+          "recall": 0.8061420345489443,
+          "f1-score": 0.7770582793709528,
+          "support": 521.0
+        },
+        "d": {
+          "precision": 0.9038461538461539,
+          "recall": 0.8918918918918919,
+          "f1-score": 0.8978292329956584,
+          "support": 1739.0
+        },
+        "e": {
+          "precision": 0.981544140264534,
+          "recall": 0.9599879663056559,
+          "f1-score": 0.9706463878326996,
+          "support": 3324.0
+        }
+      }
+    },
+    "hist_gradient_boosting": {
+      "accuracy": 0.9180102915951972,
+      "macro_f1": 0.7798249694667649,
+      "roc_auc_ovr_macro": 0.9881810754013308,
+      "within_one_grade": 0.9876500857632933,
+      "fit_seconds": 2.1,
+      "per_class": {
+        "a": {
+          "precision": 0.7021276595744681,
+          "recall": 0.7857142857142857,
+          "f1-score": 0.7415730337078652,
+          "support": 168.0
+        },
+        "b": {
+          "precision": 0.41732283464566927,
+          "recall": 0.6794871794871795,
+          "f1-score": 0.5170731707317073,
+          "support": 78.0
+        },
+        "c": {
+          "precision": 0.7481751824817519,
+          "recall": 0.7869481765834933,
+          "f1-score": 0.7670720299345183,
+          "support": 521.0
+        },
+        "d": {
+          "precision": 0.9098939929328622,
+          "recall": 0.8884416331224841,
+          "f1-score": 0.8990398603433226,
+          "support": 1739.0
+        },
+        "e": {
+          "precision": 0.9825634750688284,
+          "recall": 0.9663056558363418,
+          "f1-score": 0.9743667526164114,
+          "support": 3324.0
+        }
+      }
+    }
+  },
+  "selected_model": "hist_gradient_boosting",
+  "test": {
+    "accuracy": 0.9283141828159835,
+    "macro_f1": 0.7868227169726607,
+    "roc_auc_ovr_macro": 0.9895906538560878,
+    "within_one_grade": 0.9883381924198251
+  },
+  "test_fvl_blanked": {
+    "accuracy": 0.9226547761961927,
+    "macro_f1": 0.7588605589619936,
+    "roc_auc_ovr_macro": 0.9879436767538292,
+    "within_one_grade": 0.9883381924198251
+  },
+  "test_baselines": {
+    "majority_class": {
+      "accuracy": 0.5702280912364946,
+      "macro_f1": 0.1452599388379205,
+      "within_one_grade": 0.8684616703824387,
+      "predicts": "e"
+    },
+    "nutriscore_formula_2023_general": {
+      "accuracy": 0.9511233064654433,
+      "macro_f1": 0.8176484903426704,
+      "within_one_grade": 0.9847367518435945
+    }
+  },
+  "test_per_class": {
+    "a": {
+      "precision": 0.7679558011049724,
+      "recall": 0.8224852071005917,
+      "f1-score": 0.7942857142857143,
+      "support": 169.0
+    },
+    "b": {
+      "precision": 0.43820224719101125,
+      "recall": 0.5064935064935064,
+      "f1-score": 0.46987951807228917,
+      "support": 77.0
+    },
+    "c": {
+      "precision": 0.7464539007092199,
+      "recall": 0.8080614203454894,
+      "f1-score": 0.776036866359447,
+      "support": 521.0
+    },
+    "d": {
+      "precision": 0.9168110918544194,
+      "recall": 0.9125934445083381,
+      "f1-score": 0.9146974063400576,
+      "support": 1739.0
+    },
+    "e": {
+      "precision": 0.9880587875076546,
+      "recall": 0.9705263157894737,
+      "f1-score": 0.9792140798057958,
+      "support": 3325.0
+    }
+  },
+  "test_confusion_matrix": {
+    "labels": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ],
+    "matrix": [
+      [
+        139,
+        15,
+        14,
+        1,
+        0
+      ],
+      [
+        10,
+        39,
+        23,
+        5,
+        0
+      ],
+      [
+        23,
+        28,
+        421,
+        48,
+        1
+      ],
+      [
+        9,
+        7,
+        98,
+        1587,
+        38
+      ],
+      [
+        0,
+        0,
+        8,
+        90,
+        3227
+      ]
+    ]
+  }
+}

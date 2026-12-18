@@ -45,6 +45,7 @@ Every number below was measured; the details, the method and what each number do
 | What | Result | Source |
 |---|---|---|
 | Health grade matches the official Nutri-Score | 95.4 % on 50,373 held-out products (99.1 % within one grade) | [MODEL_CARD_NUTRISCORE.md](MODEL_CARD_NUTRISCORE.md) |
+| …but the published formula itself, on the same inputs | **beats the model** on a 50k-row sample: 95.1 % vs 92.8 % accuracy, macro-F1 0.818 vs 0.787 | [Baselines](#baselines-does-the-model-beat-the-formula) |
 | Suggestions breaking a diet, allergy or avoid rule | 0 of 3,600 picks over 360 test profiles | [recs_eval.json](backend/ml/reports/recs_eval.json) |
 | Search precision at 10 (30 judged queries) | 0.990, up from 0.573 | [search_eval.json](backend/ml/reports/search_eval.json) |
 | Photo recogniser, Food-101 test set | 91.5 % top-1 | [MODEL_CARD_VISION.md](MODEL_CARD_VISION.md) |
@@ -201,6 +202,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000   # http://localhost
 - Note on `ml.build_recipes`: it always writes `dishes.parquet`. The recipe base itself (`recipes/recipes.json`) is committed; the script only rebuilds it when MyPlate pages saved by `python -m ml.download_recipes` are present (slow, about an hour, from the Internet Archive). Without them it keeps the committed recipes.
 - Without `requirements-vision.txt` or the recogniser weights the app still works. A photo then only reads barcodes.
 - Retraining is optional: `python -m ml.train_nutriscore` and `python -m ml.train_mood` take about a minute each.
+- To check the whole training pipeline without the 1.6 GB download: `python -m ml.train_nutriscore --sample 50000` streams the first 50,000 snack rows (about 70 MB), trains and evaluates the same way and writes only `models/sample/`, never the served model.
 - The offline app (service worker, install prompt) exists only in a production build: 3b, or `npm run build && npm run preview` (preview proxies `/api` to `API_URL`, default `http://127.0.0.1:8000`). `npm run dev` leaves it off.
 - If the catalogue files are missing, the API still starts: `/api/health` answers 503 `{"status": "degraded"}`, the other `/api/*` routes answer 503, and the log says which file is missing.
 - Logs are JSON lines on stdout (`time`, `level`, `logger`, `message`, plus `method`, `endpoint`, `status` and `ms` for each request). They hold no client address, query string, path or request body, so no diet, allergy or snack choice ends up in a log. Uvicorn's own access log is switched off for the same reason.
@@ -286,6 +288,20 @@ GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs four jobs on every push
 | HistGradientBoosting, test, fruit/veg % blanked | 0.947 | 0.876 |
 
 Test per-class F1: A 0.863, B 0.788, C 0.872, D 0.945, E 0.986. ROC-AUC (one-vs-rest, macro) is 0.995, and 99.1 % of predictions are within one grade.
+
+### Baselines: does the model beat the formula?
+
+Nutri-Score is a published formula over the same nutrients the model reads, so the honest question is whether learning it beats computing it. `ml/nutriscore_formula.py` computes the 2023 general-food formula from the model's nine inputs (no product category, like the model). It agrees with Open Food Facts' own grade on 96.2 % of the general foods in the test fixture, and on only 26 % of nuts, seeds and oils, which Open Food Facts scores with a separate table.
+
+Measured with `python -m ml.train_nutriscore --sample 50000` (the first 51,736 snack rows of the 2026-12-18 export, 69 MB of 1,574 MB downloaded; same cleaning, split and candidates as the full run; test split 5,831 products). Saved in [models/sample/nutriscore_metrics.json](backend/models/sample/nutriscore_metrics.json).
+
+| Test split of the sample | Accuracy | Macro-F1 | Within one grade |
+|---|---|---|---|
+| Majority class (always "e") | 0.570 | 0.145 | 0.868 |
+| **Nutri-Score formula, general table** | **0.951** | **0.818** | 0.985 |
+| HistGradientBoosting trained on the sample | 0.928 | 0.787 | 0.988 |
+
+**On this sample the formula beats the trained model.** The full-data model scores 0.954 / 0.891 on its own test split, but the formula has not been scored on that split yet (it needs the full 1.6 GB download), so whether the full model beats it is **not verified**. `python -m ml.train_nutriscore` now writes both baselines into `nutriscore_metrics.json` (`test_baselines`) on every full run. The sample is the start of an export sorted by barcode, not a random draw.
 
 **Mood model** (TF-IDF plus logistic regression, trained on GoEmotions). Details in [MODEL_CARD_MOOD.md](MODEL_CARD_MOOD.md).
 

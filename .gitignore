@@ -49,3 +49,5 @@ blob-report/
 # Built by cloudflare/prepare.mjs
 .cloudflare/
 .wrangler/
+# --sample training runs: keep the metrics (evidence), not the model file
+backend/models/sample/*.joblib
