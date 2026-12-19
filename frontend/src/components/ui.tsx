@@ -21,7 +21,7 @@ export const Button: React.FC<ButtonProps> = ({ variant = 'primary', size = 'md'
     disabled={disabled || loading}
     aria-busy={loading || undefined}
     className={cx(
-      'press inline-flex shrink-0 select-none items-center whitespace-nowrap justify-center gap-2 rounded-full font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
+      'press inline-flex shrink-0 select-none items-center whitespace-nowrap justify-center gap-2 rounded-tile font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
       size === 'sm' && 'h-9 px-4 text-sm', size === 'md' && 'h-11 px-5 text-[0.95rem]', size === 'lg' && 'h-14 px-7 text-base',
       variant === 'primary' && 'bg-primary text-primary-foreground hover:bg-primary/90',
       variant === 'accent' && 'bg-accent text-accent-foreground hover:bg-accent/90',
@@ -94,7 +94,7 @@ export const Field: React.FC<{ label: string; htmlFor: string; hint?: string; er
 
 export const Chip: React.FC<{ selected?: boolean; onClick?: () => void; children: React.ReactNode; className?: string; icon?: React.ReactNode }> = ({ selected, onClick, children, className, icon }) => (
   <button type="button" aria-pressed={selected} onClick={onClick}
-    className={cx('press inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors',
+    className={cx('press inline-flex h-10 shrink-0 items-center gap-2 rounded-tile border px-4 text-sm font-medium transition-colors',
       selected ? 'border-primary bg-primary text-primary-foreground' : 'border-line bg-surface text-foreground hover:border-primary/40', className)}>
     {icon}{children}
   </button>
@@ -102,10 +102,10 @@ export const Chip: React.FC<{ selected?: boolean; onClick?: () => void; children
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; icon?: React.ReactNode }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-full bg-sand p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-tile bg-sand p-1">
       {options.map(o => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={cx('inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors',
+          className={cx('inline-flex h-9 items-center gap-1.5 rounded-tile px-4 text-sm font-medium transition-colors',
             value === o.value ? 'bg-surface text-foreground shadow-lift' : 'text-muted-foreground hover:text-foreground')}>
           {o.icon}{o.label}
         </button>
@@ -135,7 +135,7 @@ export const GradeBadge: React.FC<{ grade: Grade; className?: string }> = ({ gra
 export type ResultSource = 'model' | 'rules' | 'rules+model';
 const SOURCE_TEXT: Record<ResultSource, string> = { model: 'Trained model', rules: 'Keyword rules', 'rules+model': 'Keyword rules + trained model' };
 export const SourceTag: React.FC<{ source: ResultSource; what?: string; className?: string }> = ({ source, what, className }) => (
-  <Link to="/about" className={cx('inline-flex items-center gap-1.5 rounded-full bg-sand px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground', className)}>
+  <Link to="/about" className={cx('inline-flex items-center gap-1.5 rounded-tile bg-sand px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground', className)}>
     <span aria-hidden="true" className={cx('h-1.5 w-1.5 rounded-full', source === 'model' ? 'bg-primary' : 'bg-accent')} />
     {what ? `${what}: ` : ''}{SOURCE_TEXT[source]}
   </Link>
@@ -223,7 +223,7 @@ export const SnackTile: React.FC<{ snack: GeneratedSnack; onOpen: () => void; cl
           <p className="mb-2 flex items-start gap-1.5 text-xs font-medium text-primary"><SparklesIcon className="mt-px h-3.5 w-3.5 shrink-0" />{snack.personalReason}</p>
         )}
         {snack.allergyConflicts && snack.allergyConflicts.length > 0 && (
-          <p className="mb-2 inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger"><AlertTriangleIcon className="h-3.5 w-3.5" />Lists {snack.allergyConflicts.join(', ')}</p>
+          <p className="mb-2 inline-flex items-center gap-1 rounded-tile bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger"><AlertTriangleIcon className="h-3.5 w-3.5" />Lists {snack.allergyConflicts.join(', ')}</p>
         )}
         <p className="tabular text-sm text-muted-foreground">{note ?? facts(snack)}</p>
         {onDismiss && (
@@ -323,7 +323,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6">
         {toasts.map(t => (
           <div key={t.id} role={t.tone === 'error' ? 'alert' : 'status'}
-            className="pointer-events-auto flex animate-rise items-center gap-3 rounded-full bg-foreground py-2 pl-4 pr-2 text-sm font-medium text-background shadow-float">
+            className="pointer-events-auto flex animate-rise items-center gap-3 rounded-tile bg-foreground py-2 pl-4 pr-2 text-sm font-medium text-background shadow-float">
             {t.tone === 'error' ? <AlertTriangleIcon className="h-4 w-4 text-accent" /> : <CheckCircle2Icon className="h-4 w-4 text-accent" />}
             {t.text}
             <button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)} className="grid h-7 w-7 place-items-center rounded-full hover:bg-background/15"><XIcon className="h-4 w-4" /></button>

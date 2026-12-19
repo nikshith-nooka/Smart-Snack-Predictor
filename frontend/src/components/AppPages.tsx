@@ -143,10 +143,10 @@ export const HomePage = () => {
 
       <form role="search" className="mt-5" onSubmit={e => { e.preventDefault(); navigate(`/discover${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`); }}>
         <label htmlFor="home-search" className="sr-only">Search snacks</label>
-        <div className="flex items-center gap-2 rounded-full bg-sand py-1.5 pl-5 pr-1.5">
+        <div className="flex items-center gap-2 rounded-tile bg-sand py-1.5 pl-5 pr-1.5">
           <SearchIcon className="h-5 w-5 text-muted-foreground" />
           <input id="home-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search snacks, brands or ingredients" className="min-w-0 flex-1 bg-transparent py-2 placeholder:text-muted-foreground focus:outline-none" />
-          <button type="submit" aria-label="Search" className="press grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground"><ChevronRightIcon /></button>
+          <button type="submit" aria-label="Search" className="press grid h-10 w-10 place-items-center rounded-tile bg-primary text-primary-foreground"><ChevronRightIcon /></button>
         </div>
       </form>
 

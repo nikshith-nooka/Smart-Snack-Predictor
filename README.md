@@ -385,7 +385,7 @@ Most of the old time was not the text scan: each one-row grade prediction starte
 
 ## Design
 
-One set of colour tokens (CSS variables) drives a light and a dark theme, following the system setting unless you pick one. The base is warm oat with forest green and a warm orange accent. Text contrast meets WCAG AA in both themes: body text 13.8:1 (light) and 15.6:1 (dark), secondary text at least 4.85:1, and text on the green and orange buttons at least 6.9:1. Keyboard focus is always visible, every control has a label, and reduced-motion settings are respected. Phones get a bottom tab bar with a raised Scan button; tablets and desktops get a top bar, and Discover gets a filter sidebar.
+One set of colour tokens (CSS variables) drives a light and a dark theme, following the system setting unless you pick one. It uses Ledger, the theme shared by all my projects: cool neutrals, IBM Plex Sans with Plex Mono for numbers, and one accent per app (Smart Snack's is green, `#2E7D32` light / `#59C25F` dark). Text contrast meets WCAG AA in both themes: body text 16.6:1 (light) and 15.9:1 (dark), secondary text at least 7.7:1, the accent as text at least 4.8:1, and text on accent buttons at least 5.1:1. `python3 frontend/scripts/ledger_contrast.py` recomputes every pair and fails if one drops below 4.5:1. Keyboard focus is always visible, every control has a label, and reduced-motion settings are respected. Phones get a bottom tab bar with a raised Scan button; tablets and desktops get a top bar, and Discover gets a filter sidebar.
 
 ## Rules (not the model)
 
@@ -419,7 +419,7 @@ The repository has no licence file for its own code yet, so all rights are reser
 - **Models in this repository** (`backend/models/nutriscore.joblib`, `mood.joblib`): trained here with scikit-learn (BSD-3-Clause) on the Open Food Facts and GoEmotions data above; the grade model learned from Open Food Facts' Nutri-Score labels, so Open Food Facts is credited for it as well.
 - **SigLIP** (`google/siglip-base-patch16-224`, photo recogniser weights): Apache-2.0. Downloaded by `ml.download_vision`, never committed.
 - **zxing-cpp** (barcode reading): Apache-2.0.
-- **Fonts:** Bricolage Grotesque and Figtree, SIL Open Font License 1.1, bundled through Fontsource.
+- **Fonts:** IBM Plex Sans and IBM Plex Mono, SIL Open Font License 1.1, bundled through Fontsource.
 
 File versions and checksums are listed in [DATASET.md](DATASET.md).
 

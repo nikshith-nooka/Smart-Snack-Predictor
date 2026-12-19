@@ -35,7 +35,7 @@ const MainLayout: React.FC = () => {
   const inMore = MORE_ROUTES.some(r => pathname.startsWith(r));
   return (
     <div className="min-h-dvh bg-background">
-      <a href="#main" className="sr-only z-[80] rounded-full bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
+      <a href="#main" className="sr-only z-[80] rounded-tile bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
 
       {/* Desktop and tablet: top pill navigation. */}
       <header className="sticky top-0 z-40 hidden border-b border-line/60 bg-background/90 backdrop-blur md:block">
@@ -46,11 +46,11 @@ const MainLayout: React.FC = () => {
           </Link>
           <nav aria-label="Main" className="flex flex-1 items-center gap-1">
             {TOP.map(t => (
-              <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-full px-4 py-2 text-sm font-semibold transition-colors ${isActive || (t.to === '/more' && inMore && !TOP.some(x => x.to !== '/more' && pathname.startsWith(x.to))) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-sand hover:text-foreground'}`}>{navText(t.label)}</NavLink>
+              <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-tile px-4 py-2 text-sm font-semibold transition-colors ${isActive || (t.to === '/more' && inMore && !TOP.some(x => x.to !== '/more' && pathname.startsWith(x.to))) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-sand hover:text-foreground'}`}>{navText(t.label)}</NavLink>
             ))}
           </nav>
-          <NavLink to="/ideas" className="hidden items-center gap-2 rounded-full bg-sand px-4 py-2 text-sm font-semibold lg:inline-flex"><SparklesIcon className="h-4 w-4" />Get ideas</NavLink>
-          <NavLink to="/scan" className="press inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"><ScanIcon className="h-4 w-4" />Scan</NavLink>
+          <NavLink to="/ideas" className="hidden items-center gap-2 rounded-tile bg-sand px-4 py-2 text-sm font-semibold lg:inline-flex"><SparklesIcon className="h-4 w-4" />Get ideas</NavLink>
+          <NavLink to="/scan" className="press inline-flex items-center gap-2 rounded-tile bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"><ScanIcon className="h-4 w-4" />Scan</NavLink>
           <NavLink to="/settings" aria-label="Settings" className="grid h-10 w-10 place-items-center rounded-full hover:bg-sand"><SettingsIcon /></NavLink>
         </div>
       </header>

@@ -1,52 +1,56 @@
-@import '@fontsource-variable/figtree';
-@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/ibm-plex-sans';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Tokens: warm oat base, forest green for actions, orange for the scan button and highlights.
-   Values are "r g b" so Tailwind can add alpha. Contrast pairs are checked in the README. */
+/* Ledger theme (shared across the portfolio): cool neutrals, IBM Plex Sans and Plex Mono, one accent per app.
+   Values are "r g b" so Tailwind can add alpha. Token names are kept from the earlier theme so no component changed. */
 :root {
-  --oat: 244 240 231;
-  --surface: 255 253 248;
-  --sand: 234 227 212;
-  --line: 222 214 197;
-  --ink: 24 38 31;
-  --muted: 88 100 92;
-  --forest: 31 77 58;
-  --on-forest: 255 253 248;
-  --forest-soft: 220 233 222;
-  --orange: 240 138 75;
-  --on-orange: 43 22 8;
-  --orange-soft: 252 228 211;
-  --danger: 178 42 31;
-  --danger-soft: 251 228 223;
-  --ok: 22 112 66;
-  --shadow: 56 44 22;
+  /* Ledger neutrals (shared by every app in the portfolio) */
+  --oat: 247 247 245;       /* page    #F7F7F5 */
+  --surface: 255 255 255;   /* card    #FFFFFF */
+  --sand: 239 239 236;      /* sunk    #EFEFEC */
+  --line: 227 228 225;      /* rule    #E3E4E1 */
+  --ink: 22 24 29;          /* text    #16181D, 16.6:1 on page */
+  --muted: 74 79 89;        /* text-2  #4A4F59, 7.7:1 on page */
+  /* Smart Snack's accent (one per app; frontend/scripts/ledger_contrast.py checks AA in both modes) */
+  --forest: 46 125 50;      /* #2E7D32: 4.8:1 on page, white text on it 5.1:1 */
+  --on-forest: 255 255 255;
+  --forest-soft: 227 241 228;
+  /* Ledger has one accent: the old orange highlight is now the ink button. */
+  --orange: 22 24 29;
+  --on-orange: 255 255 255;
+  --orange-soft: 232 233 230;
+  --danger: 180 35 24;
+  --danger-soft: 252 233 230;
+  --ok: 46 125 50;
+  --shadow: 22 24 29;
   /* Used by the welcome glow (pulse-glow), which reads an HSL triple. */
-  --color-primary: 155 43% 21%;
+  --color-primary: 123 46% 34%;
   color-scheme: light;
 }
 
 .dark {
-  --oat: 17 24 20;
-  --surface: 25 34 29;
-  --sand: 36 47 41;
-  --line: 47 60 53;
-  --ink: 235 240 234;
-  --muted: 166 179 171;
-  --forest: 128 201 160;
-  --on-forest: 12 31 22;
-  --forest-soft: 33 56 45;
-  --orange: 244 156 102;
-  --on-orange: 43 22 8;
-  --orange-soft: 66 42 28;
-  --danger: 255 140 125;
-  --danger-soft: 72 30 26;
-  --ok: 120 205 155;
+  --oat: 17 19 23;          /* #111317 */
+  --surface: 24 27 32;      /* #181B20 */
+  --sand: 32 36 42;
+  --line: 42 46 53;
+  --ink: 236 237 239;       /* 15.9:1 */
+  --muted: 169 174 184;     /* 8.4:1 */
+  --forest: 89 194 95;      /* #59C25F: 8.2:1 on page, page-colour text on it 8.2:1 */
+  --on-forest: 17 19 23;
+  --forest-soft: 28 43 30;
+  --orange: 236 237 239;
+  --on-orange: 17 19 23;
+  --orange-soft: 42 46 53;
+  --danger: 255 138 122;
+  --danger-soft: 64 28 24;
+  --ok: 89 194 95;
   --shadow: 0 0 0;
-  --color-primary: 147 41% 64%;
+  --color-primary: 123 46% 55%;
   color-scheme: dark;
 }
 
@@ -54,15 +58,14 @@
   html { -webkit-text-size-adjust: 100%; }
   body {
     @apply bg-background font-sans text-foreground antialiased;
-    font-feature-settings: 'ss01';
   }
-  h1, h2, h3 { @apply font-display; letter-spacing: -0.02em; text-wrap: balance; }
-  ::selection { background: rgb(var(--orange) / 0.35); color: rgb(var(--ink)); }
-  :focus-visible { outline: 2px solid rgb(var(--orange)); outline-offset: 2px; border-radius: 6px; }
+  h1, h2, h3 { @apply font-display; letter-spacing: -0.015em; text-wrap: balance; }
+  ::selection { background: rgb(var(--forest) / 0.25); color: rgb(var(--ink)); }
+  :focus-visible { outline: 2px solid rgb(var(--forest)); outline-offset: 2px; border-radius: 4px; }
   input, textarea, select { caret-color: rgb(var(--forest)); }
   a { text-underline-offset: 3px; }
   * { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
-  .tabular { font-variant-numeric: tabular-nums; }
+  .tabular { @apply font-mono; font-variant-numeric: tabular-nums; }
 }
 
 @layer components {

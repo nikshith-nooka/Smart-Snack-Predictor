@@ -53,13 +53,14 @@ export default {
         grade: { a: '#038141', b: '#85BB2F', c: '#FECB02', d: '#EE8100', e: '#E63E11' },
       },
       fontFamily: {
-        display: ['"Bricolage Grotesque Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        sans: ['"Figtree Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"IBM Plex Sans Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"IBM Plex Sans Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
-      borderRadius: { card: '1.25rem', tile: '1rem' },
+      borderRadius: { card: '0.5rem', tile: '0.375rem' }, // Ledger: square-ish
       boxShadow: {
-        lift: '0 1px 2px rgb(var(--shadow) / 0.05), 0 10px 28px -14px rgb(var(--shadow) / 0.22)',
-        float: '0 14px 34px -12px rgb(var(--shadow) / 0.4)',
+        lift: '0 1px 2px rgb(var(--shadow) / 0.06)', // Ledger: flat cards, a hairline of shadow
+        float: '0 8px 24px -12px rgb(var(--shadow) / 0.35)',
       },
       transitionTimingFunction: { out: 'cubic-bezier(0.23, 1, 0.32, 1)', drawer: 'cubic-bezier(0.32, 0.72, 0, 1)' },
       keyframes,

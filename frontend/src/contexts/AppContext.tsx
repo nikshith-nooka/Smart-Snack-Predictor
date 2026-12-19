@@ -124,7 +124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const dark = choice === 'dark' || (choice === 'system' && systemDark);
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
-    document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', dark ? '#111814' : '#f4f0e7'));
+    document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', dark ? '#111317' : '#f7f7f5'));
   }, [dark]);
   const setChoice = (c: ThemeChoice) => { setChoiceState(c); c === 'system' ? kv.removeItem('ss.theme') : kv.setItem('ss.theme', c); };
 
