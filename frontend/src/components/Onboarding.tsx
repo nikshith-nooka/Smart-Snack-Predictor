@@ -7,7 +7,7 @@ import { ALLERGY_CHOICES, avoidProblem, CATEGORIES, emptyProfile, parseList } fr
 import { getSnackDetails } from '../lib/api';
 import { signUpProblem } from '../lib/accounts';
 import { AccountError } from '../lib/server';
-import { Button, Chip, Field, GradeBadge, IconButton, Segmented, inputClass, useToast } from './ui';
+import { Button, Chip, ErrorText, Field, GradeBadge, IconButton, Segmented, inputClass, useToast } from './ui';
 import { ChevronLeftIcon, LeafIcon, ScanIcon, SparklesIcon } from '../constants';
 import bruschetta from '../assets/photos/avocado-breakfast-bruschetta.jpg';
 import appleWedges from '../assets/photos/apple-wedges-pumpkin-almond-butter.jpg';
@@ -142,7 +142,7 @@ export const AuthPage: React.FC<{ mode: 'signup' | 'login' }> = ({ mode }) => {
           <Field label="Password" htmlFor="password" hint={signup ? 'At least 8 characters. There is no password reset, so keep it safe.' : undefined} error={error?.field === 'password' ? error.message : undefined}>
             <input id="password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} className={inputClass} aria-invalid={error?.field === 'password'} aria-describedby={describedBy('password') ?? (signup ? 'password-hint' : undefined)} />
           </Field>
-          {error && !error.field && <p role="alert" className="text-sm font-medium text-danger">{error.message}</p>}
+          {error && !error.field && <ErrorText alert className="font-medium">{error.message}</ErrorText>}
           <Button type="submit" size="lg" className="w-full" loading={busy}>{signup ? 'Create account' : 'Log in'}</Button>
         </form>
         <p className="mt-6 text-center text-sm text-muted-foreground">

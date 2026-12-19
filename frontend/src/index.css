@@ -65,7 +65,9 @@
   input, textarea, select { caret-color: rgb(var(--forest)); }
   a { text-underline-offset: 3px; }
   * { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
-  .tabular { @apply font-mono; font-variant-numeric: tabular-nums; }
+  /* Ledger: numbers line up; values in data lists and tables use Plex Mono, their labels stay in Plex Sans. */
+  .tabular { font-variant-numeric: tabular-nums; }
+  .tabular :is(dd, td) { @apply font-mono; }
 }
 
 @layer components {

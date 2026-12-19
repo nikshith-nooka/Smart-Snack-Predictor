@@ -17,7 +17,7 @@ import { amount, avoidProblem, CATEGORIES, categoryLabel, dailyCalorieGoal, hasT
 import type { ActivityLevel, Category, GeneratedSnack, Grade, HistoryEntry, Mood, ScanResult, SearchNotes, SnackDetails, SortOrder, Swap, UserProfile } from '../types';
 import { GUEST } from '../lib/accounts';
 import { loadHistory } from '../lib/server';
-import {
+import { ErrorText,
   Button, CalorieGauge, Card, Chip, EmptyState, ErrorState, Field, GradeBadge, GradeScale, IconButton, Loading, Notice, PageHeader,
   SaveButton, Section, Segmented, SnackPhoto, SnackRow, SnackTile, Spinner, TileSkeleton, Toggle, inputClass, kindLabel, useToast,
   SourceTag,
@@ -166,7 +166,7 @@ export const HomePage = () => {
               <div className="grid h-full sm:grid-cols-2">
                 <div className="aspect-[4/3] sm:aspect-auto"><SnackPhoto snack={inspiration.data} eager /></div>
                 <div className="flex flex-col p-5">
-                  <p className="text-sm font-medium opacity-80">Today's homemade idea</p>
+                  <p className="text-sm font-medium">Today's homemade idea</p>
                   <h2 className="mt-1 text-2xl font-bold leading-tight">{inspiration.data.name}</h2>
                   <p className="mt-2 text-sm opacity-85">{inspiration.data.reason}</p>
                   <div className="mt-auto flex items-center gap-3 pt-4">
@@ -601,7 +601,7 @@ export const SnackDetailPage = () => {
               {d.kind === 'recipe' || d.kind === 'pairing' ? (
                 <ul className="grid gap-2 sm:grid-cols-2">{d.ingredients.map((x, i) => <li key={i} className="rounded-tile bg-sand px-4 py-3 text-sm">{x}</li>)}</ul>
               ) : <p className="text-[0.95rem] leading-relaxed text-muted-foreground">{d.ingredients.join(', ')}</p>}
-              {d.ingredientsIncomplete && <p className="mt-2 text-sm text-danger">This ingredient list may be incomplete. Check the pack.</p>}
+              {d.ingredientsIncomplete && <ErrorText className="mt-2">This ingredient list may be incomplete. Check the pack.</ErrorText>}
             </section>
           )}
           {d.ingredients.length === 0 && d.kind === 'product' && !d.offlineCopy && <Notice>No ingredient list in Open Food Facts for this product, so allergy checks rely on its name and label.</Notice>}
@@ -1385,7 +1385,7 @@ export const SettingsPage = () => {
           <Button variant="secondary" onClick={logOut}><LogOutIcon className="h-4 w-4" />{guest ? 'Leave guest mode' : 'Log out'}</Button>
           <Button variant="danger" onClick={() => (confirmDelete ? void deleteMyData().then(ok => { if (!ok) { setConfirmDelete(false); toast("Couldn't reach Smart Snack, so nothing was deleted. Try again when you're online."); } }) : setConfirmDelete(true))}><Trash2Icon className="h-4 w-4" />{confirmDelete ? 'Tap again to delete everything' : guest ? 'Clear guest data' : 'Delete my account'}</Button>
         </div>
-        {confirmDelete && <p className="mt-2 text-sm text-danger">This removes your profile, log, saved snacks, history, journal and taste from this browser. It can't be undone.</p>}
+        {confirmDelete && <ErrorText className="mt-2">This removes your profile, log, saved snacks, history, journal and taste from this browser. It can't be undone.</ErrorText>}
       </Card>
     </div>
   );

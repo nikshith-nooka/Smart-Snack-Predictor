@@ -83,11 +83,18 @@ export const Section: React.FC<{ title: string; to?: string; linkText?: string; 
 // ---------- form controls ----------
 export const inputClass = 'w-full rounded-tile border border-line bg-surface px-4 py-3 text-foreground placeholder:text-muted-foreground transition-colors focus:border-primary focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-primary/25';
 
+/** Error text: always the warning icon plus words, never colour alone. */
+export const ErrorText: React.FC<{ id?: string; alert?: boolean; className?: string; children: React.ReactNode }> = ({ id, alert, className, children }) => (
+  <p id={id} role={alert ? 'alert' : undefined} className={cx('flex items-start gap-1.5 text-sm text-danger', className)}>
+    <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" /><span>{children}</span>
+  </p>
+);
+
 export const Field: React.FC<{ label: string; htmlFor: string; hint?: string; error?: string; children: React.ReactNode; className?: string }> = ({ label, htmlFor, hint, error, children, className }) => (
   <div className={className}>
     <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-semibold">{label}</label>
     {children}
-    {error ? <p id={`${htmlFor}-error`} role="alert" className="mt-1.5 text-sm text-danger">{error}</p>
+    {error ? <ErrorText id={`${htmlFor}-error`} alert className="mt-1.5">{error}</ErrorText>
       : hint ? <p id={`${htmlFor}-hint`} className="mt-1.5 text-sm text-muted-foreground">{hint}</p> : null}
   </div>
 );
