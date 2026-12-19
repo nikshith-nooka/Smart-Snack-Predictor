@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && node ../cloudflare/prepare.mjs && npx wrangler@4 deploy --config ../.cloudflare/wrangler.json",
+    "deploy": "npm run build && node ../cloudflare/prepare.mjs && npx wrangler@4 deploy --config ../.cloudflare/wrangler.json --message \"commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' + uncommitted changes')\"",
     "test": "vitest run",
     "e2e": "playwright test"
   },
