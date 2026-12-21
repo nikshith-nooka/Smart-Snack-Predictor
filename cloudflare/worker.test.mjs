@@ -147,6 +147,16 @@ test('log out ends the session; deleting the account deletes its history', async
   assert.equal((await db.prepare('SELECT count(*) AS n FROM sessions WHERE user_id = ?1').bind(id).first()).n, 0);
 });
 
+test('log in rotates the session: a new token each time, and the one held before stops working (no fixation)', async () => {
+  const first = await signUp('rotate@example.com', '203.0.113.12');
+  const login = await call('/api/auth/login', { method: 'POST', body: { email: 'rotate@example.com', password: 'correct horse 1' }, cookie: first, ip: '203.0.113.12' });
+  assert.equal(login.status, 200);
+  const second = cookieOf(login);
+  assert.notEqual(second, first);
+  assert.equal((await (await call('/api/auth/me', { cookie: first })).json()).user, null);
+  assert.equal((await (await call('/api/auth/me', { cookie: second })).json()).user.email, 'rotate@example.com');
+});
+
 test("the Worker's list of app screens matches App.tsx, so only unknown paths get a 404", async () => {
   const { APP_ROUTES } = await import('./worker.js');
   const { readFileSync } = await import('node:fs');

@@ -51,12 +51,15 @@ export async function currentUser(request, env) {
   ).bind(await sha256(token), Math.floor(Date.now() / 1000)).first();
 }
 
-async function startSession(env, userId) {
+/** A new random session for userId. The session the browser held before (if any) is ended, so a token planted before
+ * log in never becomes a signed-in one (session fixation). */
+async function startSession(request, env, userId) {
+  const old = cookieToken(request);
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = b64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''); // 43 chars, base64url
   const now = Math.floor(Date.now() / 1000);
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1 AND expires_at <= ?2').bind(userId, now),
+    env.DB.prepare('DELETE FROM sessions WHERE (user_id = ?1 AND expires_at <= ?2) OR token_hash = ?3').bind(userId, now, old ? await sha256(old) : ''),
     env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)')
       .bind(await sha256(token), userId, now + SESSION_DAYS * 86400),
   ]);
@@ -114,7 +117,7 @@ async function signUp(request, env, visitor) {
     'INSERT INTO users (id, email, name, pw_salt, pw_hash, pw_iter) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (email) DO NOTHING RETURNING id',
   ).bind(id, email, name, b64(salt), hash, ITERATIONS).first();
   if (!inserted) return invalid([{ field: 'email', message: 'There is already an account with this email. Log in instead.' }]);
-  return json(201, { user: { id, name, email } }, { 'Set-Cookie': await startSession(env, id) });
+  return json(201, { user: { id, name, email } }, { 'Set-Cookie': await startSession(request, env, id) });
 }
 
 async function logIn(request, env, visitor) {
@@ -129,7 +132,7 @@ async function logIn(request, env, visitor) {
   const salt = user ? unb64(user.pw_salt) : new Uint8Array(16);
   const got = await derive(password, salt, user?.pw_iter ?? ITERATIONS);
   if (!user || !sameBytes(got, unb64(user.pw_hash))) return fail(401, "That email and password don't match an account.");
-  return json(200, { user: { id: user.id, name: user.name, email: user.email } }, { 'Set-Cookie': await startSession(env, user.id) });
+  return json(200, { user: { id: user.id, name: user.name, email: user.email } }, { 'Set-Cookie': await startSession(request, env, user.id) });
 }
 
 async function logOut(request, env) {
