@@ -350,7 +350,7 @@ export const DiscoverPage = () => {
       <PageHeader title="Discover" subtitle="Browse packaged snacks from Open Food Facts and homemade recipes from USDA MyPlate Kitchen." />
       <form role="search" onSubmit={e => { e.preventDefault(); set('q', text.trim() || null); }} className="flex gap-2">
         <label htmlFor="discover-q" className="sr-only">Search snacks</label>
-        <div className="flex flex-1 items-center gap-2 rounded-full bg-surface px-4 shadow-lift">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full bg-surface px-4 shadow-lift">
           <SearchIcon className="h-5 w-5 text-muted-foreground" />
           <input id="discover-q" value={text} onChange={e => setText(e.target.value)} placeholder='Name, brand or ingredient, e.g. "crisps without palm oil"' className="min-w-0 flex-1 bg-transparent py-3 focus:outline-none" />
           {text && <IconButton label="Clear search" onClick={() => { setText(''); set('q', null); }} className="h-8 w-8"><XIcon className="h-4 w-4" /></IconButton>}
