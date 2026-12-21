@@ -2,8 +2,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { GeneratedSnack, Grade } from '../types';
-import { AlertTriangleIcon, CheckCircle2Icon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, InfoIcon, LeafIcon, RefreshIcon, SparklesIcon, XIcon } from '../constants';
+import { AlertTriangleIcon, CheckCircle2Icon, ChevronLeftIcon, ClockIcon, ChevronRightIcon, HeartIcon, InfoIcon, LeafIcon, RefreshIcon, SparklesIcon, XIcon } from '../constants';
 import { categoryLabel } from '../lib/rules';
+import { WAKING_MESSAGE } from '../lib/api';
 import { useUser } from '../contexts/AppContext';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -279,7 +280,17 @@ export const EmptyState: React.FC<{ icon?: React.ReactNode; title: string; body?
   </div>
 );
 
-export const ErrorState: React.FC<{ message: string; onRetry?: () => void }> = ({ message, onRetry }) => (
+/** The hosted model is starting: a status with a Retry, never an error. Used by the banner and by every page's ErrorState. */
+export const WakingNotice: React.FC<{ onRetry?: () => void; className?: string }> = ({ onRetry, className }) => (
+  <div role="status" className={cx('flex flex-col items-start gap-3 rounded-card bg-sand p-4 text-foreground sm:flex-row sm:items-center', className)}>
+    <ClockIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
+    <p className="flex-1 text-sm"><span className="font-semibold">{WAKING_MESSAGE}</span>
+      <span className="block text-muted-foreground">Smart Snack's server sleeps when nobody has used it for a while. Your snacks load when it's ready.</span></p>
+    {onRetry && <Button size="sm" variant="secondary" onClick={onRetry} className="!bg-surface"><RefreshIcon className="h-4 w-4" />Retry</Button>}
+  </div>
+);
+
+export const ErrorState: React.FC<{ message: string; onRetry?: () => void }> = ({ message, onRetry }) => message === WAKING_MESSAGE ? <WakingNotice onRetry={onRetry} /> : (
   <div role="alert" className="flex flex-col items-start gap-3 rounded-card bg-danger-soft p-4 text-danger sm:flex-row sm:items-center">
     <AlertTriangleIcon className="h-5 w-5 shrink-0" />
     <p className="flex-1 text-sm font-medium">{message}</p>

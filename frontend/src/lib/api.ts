@@ -40,7 +40,17 @@ export class OfflineError extends Error {
 }
 export const isOffline = (e: unknown) => e instanceof OfflineError;
 
-/** True while the hosted service is starting after a quiet spell (cloudflare/worker.js says so); the banner listens. */
+/** What the app says while the hosted model starts after a quiet spell: never an error, always with a Retry. */
+export const WAKING_MESSAGE = 'Waking up the model (~30 s)';
+
+/** The hosted service was still starting when the app stopped retrying by itself (cloudflare/worker.js says so). */
+export class WakingError extends Error {
+    readonly waking = true;
+    constructor() { super(WAKING_MESSAGE); }
+}
+export const isWakingError = (e: unknown) => e instanceof WakingError;
+
+/** True while requests wait for the starting service and retry by themselves; the banner listens. */
 let waking = false;
 const wakingListeners = new Set<() => void>();
 const setWaking = (on: boolean) => { if (on !== waking) { waking = on; wakingListeners.forEach(f => f()); } };
@@ -48,6 +58,14 @@ export const onWaking = (f: () => void) => { wakingListeners.add(f); return () =
 export const isWaking = () => waking;
 const WAKE_RETRY_MS = 5_000;
 const WAKE_LIMIT_MS = 5 * 60_000;
+const wakeNow = new Set<() => void>();
+/** Retry: every request waiting for the service asks again now instead of at its next timed try. */
+export const retryWakingNow = () => [...wakeNow].forEach(f => f());
+const pause = () => new Promise<void>(resolve => {
+    const done = () => { clearTimeout(t); wakeNow.delete(done); resolve(); };
+    const t = setTimeout(done, WAKE_RETRY_MS);
+    wakeNow.add(done);
+});
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
@@ -61,8 +79,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         const starting = res.status === 503 && (await res.clone().json().catch(() => null))?.waking === true;
         const wait = starting && Date.now() - started < WAKE_LIMIT_MS;
         setWaking(wait);
+        if (starting && !wait) throw new WakingError(); // the page shows the same message, with its own Retry
         if (!wait) break;
-        await new Promise(r => setTimeout(r, WAKE_RETRY_MS));
+        await pause();
     }
     if (!res.ok) {
         const body = await res.json().catch(() => null);

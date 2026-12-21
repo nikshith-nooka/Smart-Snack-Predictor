@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useUser } from '../contexts/AppContext';
-import { CheckCircle2Icon, DownloadIcon, InfoIcon, RefreshIcon, XIcon } from '../constants';
-import { isWaking, onWaking } from '../lib/api';
+import { CheckCircle2Icon, ClockIcon, DownloadIcon, InfoIcon, RefreshIcon, XIcon } from '../constants';
+import { isWaking, onWaking, retryWakingNow, WAKING_MESSAGE } from '../lib/api';
 import { offlineSnacks, pendingOffline, useOnline } from '../lib/offline';
 import { snackKey } from '../lib/rules';
 import type { GeneratedSnack } from '../types';
@@ -35,14 +35,18 @@ export const OfflineBanner: React.FC = () => {
   );
 };
 
-/** While the hosted service starts after a quiet spell: pages keep loading and fill in by themselves. */
+/** While the hosted model starts after a quiet spell: requests retry by themselves every few seconds, and Retry asks now. */
 export const WakingBanner: React.FC = () => {
   const waking = useSyncExternalStore(onWaking, isWaking);
   const online = useOnline();
   if (!waking || !online) return null;
   return (
-    <div role="status" className="sticky top-0 z-50 bg-foreground px-4 py-2 text-center text-sm font-medium text-background md:top-[4.5rem]">
-      Smart Snack is waking up after a quiet spell. This can take a few minutes, and your snacks will load by themselves.
+    <div role="status" className="sticky top-0 z-50 flex items-center justify-center gap-3 bg-foreground px-4 py-2 text-sm text-background md:top-[4.5rem]">
+      <ClockIcon className="h-4 w-4 shrink-0" />
+      <p><span className="font-semibold">{WAKING_MESSAGE}</span><span className="hidden sm:inline">. Your snacks load by themselves.</span></p>
+      <button type="button" onClick={retryWakingNow} className="press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-tile bg-background px-3 font-semibold text-foreground">
+        <RefreshIcon className="h-4 w-4" />Retry
+      </button>
     </div>
   );
 };

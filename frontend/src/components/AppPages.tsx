@@ -8,7 +8,7 @@ import {
 } from '../constants';
 import {
   analyzeJournalEntry, avoidList, classifySnackFromImage, compareInput, compareSnacks, daySeed, discover, generatePantrySnacks,
-  generateSnackSuggestions, getCollections, getSnackDetails, getSwaps, getTasteSummary, getTodaysPicks, isOffline, predictLabel, searchSnacks,
+  generateSnackSuggestions, getCollections, getSnackDetails, getSwaps, getTasteSummary, getTodaysPicks, isOffline, predictLabel, searchSnacks, WAKING_MESSAGE,
 } from '../lib/api';
 import type { CompareInput, DiscoverResult, NutrientInput, TasteFeature } from '../lib/api';
 import { findLocalSnack, hasCachedSnackPage, isSavedEarlier, offlineSnacks, pendingOffline, swapCandidates, useOnline } from '../lib/offline';
@@ -916,7 +916,7 @@ export const ScanPage = () => {
           </form>
         </div>
         <div aria-live="polite" ref={resultRef} className="scroll-mb-28">
-          {error && <ErrorState message={error} />}
+          {error && <ErrorState message={error} onRetry={error === WAKING_MESSAGE ? analyse : undefined} />}
           {busy && <Card className="p-6"><Loading label="Reading the photo (the first photo takes a few seconds)" /></Card>}
           {result?.snack && (
             <div className="animate-rise">
@@ -1028,8 +1028,8 @@ export const JournalPage = () => {
     r.start(); setListening(true);
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (text.trim().length < 3) { setError('Write a few words about how you feel.'); return; }
     setBusy(true); setError('');
     try {
@@ -1057,7 +1057,7 @@ export const JournalPage = () => {
           <Button type="submit" className="mt-4 w-full" loading={busy}>Suggest a snack</Button>
         </form>
       </Card>
-      {error && <div className="mt-4"><ErrorState message={error} /></div>}
+      {error && <div className="mt-4"><ErrorState message={error} onRetry={error === WAKING_MESSAGE ? () => submit() : undefined} /></div>}
       {result && (
         <section className="mt-6 animate-rise">
           <h2 className="text-xl font-semibold">You sound {result.mood.toLowerCase()}</h2>
@@ -1124,7 +1124,11 @@ export const ComparePage = () => {
     if (s) { add(s, compareInput(s)); navigate('.', { replace: true, state: null }); }
   }, [location.state, add, navigate]);
 
-  const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); setError(''); try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(''); } };
+  const lastRun = useRef<() => void>(undefined);
+  const run = async (what: string, fn: () => Promise<void>) => {
+    lastRun.current = () => void run(what, fn);
+    setBusy(what); setError(''); try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(''); }
+  };
 
   const check = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1202,7 +1206,7 @@ export const ComparePage = () => {
         </Card>
       </div>
 
-      {error && <div className="mt-4"><ErrorState message={error} /></div>}
+      {error && <div className="mt-4"><ErrorState message={error} onRetry={error === WAKING_MESSAGE ? () => lastRun.current?.() : undefined} /></div>}
       {comparison && (
         <Card className="mt-6 animate-rise overflow-x-auto p-5">
           <table className="tabular w-full min-w-[32rem] text-sm">
