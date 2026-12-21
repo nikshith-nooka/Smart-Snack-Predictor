@@ -58,7 +58,8 @@ export const test = base.extend<Fixtures>({
       if (msg.type() !== 'error') return;
       const text = `${msg.text()} (${msg.location().url})`;
       // Product photos answer 404 here (the photo proxy has no network), and the app shows its placeholder.
-      if (/Failed to load resource/.test(text) && msg.location().url.includes('/api/product-photo/')) return;
+      // Firefox words it "Failed to load '…/api/product-photo/…'. A ServiceWorker intercepted the request…".
+      if (/Failed to load/.test(text) && (msg.location().url.includes('/api/product-photo/') || text.includes('/api/product-photo/'))) return;
       if (allowErrors?.test(text)) return;
       problems.push(`console error: ${text}`);
     });
