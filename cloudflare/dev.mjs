@@ -3,11 +3,11 @@
 // Used by the end-to-end tests (frontend/playwright.config.ts) and for trying accounts in development:
 //   API_URL=http://127.0.0.1:8000 PORT=8788 node dev.mjs     then run the frontend with API_URL=http://127.0.0.1:8788
 import { readFileSync, readdirSync } from 'node:fs';
-import { Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions as v4, Miniflare } from 'miniflare';
 
-const mf = new Miniflare({
-  modules: true, scriptPath: 'worker.js', modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }],
-  compatibilityDate: '2026-07-01', // Miniflare 4's workerd (July 2026) refuses later dates
+const mf = new Miniflare(v4({
+  modules: ['worker.js', 'account.js'].map(path => ({ type: 'ESModule', path })),
+  compatibilityDate: '2026-12-01',
   d1Databases: ['DB'],
   // SITE_ORIGINS: the dev server's address, which proxies /api here (production allows only its own origin).
   bindings: { API: process.env.API_URL || 'http://127.0.0.1:8000', SNACK_PROXY_SECRET: '', SITE_ORIGINS: process.env.SITE_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173' },
@@ -20,7 +20,7 @@ const mf = new Miniflare({
     headers.set('X-Snack-Api', '1');
     return new Response(res.body, { status: res.status, headers });
   },
-});
+}));
 const db = await mf.getD1Database('DB');
 for (const f of readdirSync('migrations').sort()) {
   const sql = readFileSync(`migrations/${f}`, 'utf8').replace(/--.*$/gm, '');

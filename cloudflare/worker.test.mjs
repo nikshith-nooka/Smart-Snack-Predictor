@@ -3,17 +3,17 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions as v4, Miniflare } from 'miniflare';
 import { assertSessionCookie, cookieOf, entry, makeCall, signUpWith } from './test-helpers.mjs';
 
 const ORIGIN = 'https://smartsnack.nikshith.cv';
 let mf, db;
 
 before(async () => {
-  mf = new Miniflare({
-    modules: true, scriptPath: 'worker.js', modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }], compatibilityDate: '2026-07-01', // Miniflare 4's workerd (July 2026) refuses later dates
+  mf = new Miniflare(v4({
+    modules: ['worker.js', 'account.js'].map(path => ({ type: 'ESModule', path })), compatibilityDate: '2026-12-01',
     d1Databases: ['DB'], bindings: { API: 'http://127.0.0.1:9', SNACK_PROXY_SECRET: 'test' },
-  });
+  }));
   db = await mf.getD1Database('DB');
   for (const f of readdirSync('migrations').sort()) {
     const sql = readFileSync(`migrations/${f}`, 'utf8').replace(/--.*$/gm, '');
