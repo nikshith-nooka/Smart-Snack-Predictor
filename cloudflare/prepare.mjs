@@ -32,6 +32,7 @@ writeFileSync(join(site, '_headers'), `/*
   Strict-Transport-Security: max-age=31536000
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()
   Content-Security-Policy: ${csp}; frame-ancestors 'none'
 
 /assets/*
