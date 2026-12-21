@@ -25,7 +25,10 @@ export function loadTranscriber(progress?: (pct: number) => void): Promise<Trans
       }
     }
     const files = new Map<string, [number, number]>();
-    const asr = await pipeline('automatic-speech-recognition', MODEL, {
+    // ponytail: fixed 3-minute cap. ONNX Runtime can abort without rejecting (a failed wasm fetch), which would leave the
+    // button spinning forever; past the cap it is an error the page can show. Raise it if slow phones need longer.
+    const stuck = new Promise<never>((_, no) => setTimeout(() => no(new Error('speech model took too long')), 180_000));
+    const asr = await Promise.race([stuck, pipeline('automatic-speech-recognition', MODEL, {
       dtype: 'q8', device: 'wasm',
       progress_callback: (e: { status: string; file?: string; loaded?: number; total?: number }) => {
         if (e.status !== 'progress' || !e.file || !e.total) return;
@@ -34,7 +37,7 @@ export function loadTranscriber(progress?: (pct: number) => void): Promise<Trans
         for (const [l, t] of files.values()) { got += l; all += t; }
         progress?.(Math.round((got / all) * 100));
       },
-    });
+    })]);
     return asr as unknown as Transcriber;
   })();
   loading.catch(() => { loading = null; }); // a failed download can be tried again
