@@ -31,7 +31,13 @@ jobs:
       - run: pip install -r requirements-dev.txt
       # Runs on the small catalogue in tests/fixtures; the full-data tests in test_api.py skip without data/processed.
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q --junitxml=junit.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit-backend
+          path: backend/junit.xml
+          retention-days: 14
       - name: Dependency audit
         run: |
           pip install pip-audit
@@ -54,7 +60,13 @@ jobs:
       - run: npm ci
       # Runs worker.js in workerd on a local D1 built from migrations/: sessions, isolation between users, CSRF,
       # validation, rate limits, SQL as text.
-      - run: npm test
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml worker.test.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit-worker
+          path: cloudflare/junit.xml
+          retention-days: 14
 
   frontend:
     name: Frontend tests and build
@@ -74,7 +86,13 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
       - name: Unit tests
-        run: npm test
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=junit.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit-frontend-unit
+          path: frontend/junit.xml
+          retention-days: 14
       - name: Build
         run: npm run build
       - name: Dependency audit
@@ -129,6 +147,13 @@ jobs:
         run: npx playwright test
         env:
           PYTHON: python
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: junit.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit-e2e
+          path: frontend/junit.xml
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
