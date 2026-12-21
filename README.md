@@ -60,7 +60,7 @@ Every number below was measured; the details, the method and what each number do
 | Search precision at 10 (30 judged queries) | 0.990, up from 0.573 | [search_eval.json](backend/ml/reports/search_eval.json) |
 | Photo recogniser, Food-101 test set | 91.5 % top-1 | [MODEL_CARD_VISION.md](MODEL_CARD_VISION.md) |
 | Mood from a journal entry, GoEmotions test set | 0.693 accuracy, macro-F1 0.519 (weak on Calm) | [MODEL_CARD_MOOD.md](MODEL_CARD_MOOD.md) |
-| Suggestions request | p50 82 ms, p95 106 ms (in process, idle machine) | [recs_eval.json](backend/ml/reports/recs_eval.json) |
+| Suggestions request | p50 173 ms, p95 222 ms (in process; 82 / 106 ms on an earlier idle-machine run, see below) | [recs_eval.json](backend/ml/reports/recs_eval.json) |
 | Lighthouse, production build | Accessibility 100, Best Practices 100 | [Results](#results) |
 
 ## Quick start
@@ -327,7 +327,7 @@ Test per-class F1: A 0.863, B 0.788, C 0.872, D 0.945, E 0.986. ROC-AUC (one-vs-
 
 Nutri-Score is a published formula over the same nutrients the model reads, so the honest question is whether learning it beats computing it. `ml/nutriscore_formula.py` computes the 2023 general-food formula from the model's nine inputs (no product category, like the model). It agrees with Open Food Facts' own grade on 96.2 % of the general foods in the test fixture, and on only 26 % of nuts, seeds and oils, which Open Food Facts scores with a separate table.
 
-Measured with `python -m ml.train_nutriscore --sample 50000` (the first 51,736 snack rows of the 2026-12-18 export, 69 MB of 1,574 MB downloaded; same cleaning, split and candidates as the full run; test split 5,831 products). Saved in [models/sample/nutriscore_metrics.json](backend/models/sample/nutriscore_metrics.json).
+Measured with `python -m ml.train_nutriscore --sample 50000` (the first 50,000 snack rows of the 2026-12-18 export, 69 MB of 1,574 MB downloaded; same cleaning, split and candidates as the full run; test split 5,831 products). Saved in [models/sample/nutriscore_metrics.json](backend/models/sample/nutriscore_metrics.json).
 
 | Test split of the sample | Accuracy | Macro-F1 | Within one grade |
 |---|---|---|---|
