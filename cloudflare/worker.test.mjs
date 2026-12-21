@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
+import { assertSessionCookie, cookieOf, entry, makeCall, signUpWith } from './test-helpers.mjs';
 
 const ORIGIN = 'https://smartsnack.nikshith.cv';
 let mf, db;
@@ -21,27 +22,13 @@ before(async () => {
 });
 after(() => mf?.dispose());
 
-const call = (path, { method = 'GET', body, cookie, origin = ORIGIN, ip = '203.0.113.1', type = 'application/json' } = {}) =>
-  mf.dispatchFetch(`${ORIGIN}${path}`, {
-    method, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-    headers: { ...(type && body !== undefined ? { 'Content-Type': type } : {}), ...(origin ? { Origin: origin } : {}),
-      ...(cookie ? { Cookie: cookie } : {}), 'CF-Connecting-IP': ip },
-  });
-const cookieOf = res => res.headers.get('Set-Cookie').split(';')[0];
-const signUp = async (email, ip) => {
-  const res = await call('/api/auth/signup', { method: 'POST', body: { name: email.split('@')[0], email, password: 'correct horse 1' }, ip });
-  assert.equal(res.status, 201, await res.clone().text());
-  return cookieOf(res);
-};
-const entry = label => ({ source: 'Ideas', label, items: [{ name: 'Apple', grade: 'A' }], rules: ['Vegan'] });
+const call = makeCall((url, init) => mf.dispatchFetch(url, init), ORIGIN, '203.0.113.1');
+const signUp = signUpWith(call);
 
 test('sign up sets a session cookie that scripts and other sites cannot use', async () => {
   const res = await call('/api/auth/signup', { method: 'POST', body: { name: 'Cookie', email: 'cookie@example.com', password: 'correct horse 1' } });
   assert.equal(res.status, 201);
-  const c = res.headers.get('Set-Cookie');
-  assert.match(c, /^__Host-session=[A-Za-z0-9_-]{43};/);
-  for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) assert.ok(c.includes(flag), flag);
-  assert.ok(!/Domain=/i.test(c));
+  assertSessionCookie(res.headers.get('Set-Cookie'));
   const me = await (await call('/api/auth/me', { cookie: cookieOf(res) })).json();
   assert.equal(me.user.email, 'cookie@example.com');
 });

@@ -17,6 +17,7 @@ npm run deploy
 | `account.js` | `/api/auth/*` (sign-up, log-in, log-out, me, delete account) and `/api/history`, on D1 |
 | `migrations/` | The D1 schema, applied with `wrangler d1 migrations apply` |
 | `dev.mjs`, `worker.test.mjs` | Local server and tests (Miniflare + local D1) |
+| `live.test.mjs`, `test-helpers.mjs` | The same security checks against the live site (`LIVE_URL`), and what both test files share |
 
 **Accounts database (once):** accounts and saved history live in Cloudflare D1. Create it, put its id in `D1_ID` at the top of `prepare.mjs`, then create the tables from the committed migrations:
 
@@ -29,7 +30,7 @@ npm run deploy                                          # tables first, then the
 
 New migrations go in `migrations/NNNN_name.sql` and are applied with the same command. No secrets are needed for accounts. If a secret is ever needed, set it with `npx wrangler@4 secret put NAME`, never in a file.
 
-**Local and tests:** `npm ci && npm test` runs the Worker in Miniflare against a local D1 built from `migrations/`. `API_URL=http://127.0.0.1:8000 node dev.mjs` serves the same Worker at http://127.0.0.1:8788 for `npm run dev` and Playwright.
+**Local and tests:** `npm ci && npm test` runs the Worker in Miniflare against a local D1 built from `migrations/`. `LIVE_URL=https://smartsnack.nikshith.cv npm run test:live` runs the checks that are visible over HTTP (cookie flags, isolation between users, CSRF, validation, SQL as text, log-in answers and limit, log-out, delete account) against a deployed site, with two throwaway accounts it deletes at the end; run it at most once per 15 minutes from one address. `API_URL=http://127.0.0.1:8000 node dev.mjs` serves the same Worker at http://127.0.0.1:8788 for `npm run dev` and Playwright.
 
 **Domain:** the `smartsnack` DNS record must be **Proxied** in Cloudflare; the site is attached to `smartsnack.nikshith.cv/*`.
 
