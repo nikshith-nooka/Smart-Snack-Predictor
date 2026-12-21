@@ -1385,7 +1385,7 @@ export const SettingsPage = () => {
         <p className="mt-1 text-sm text-muted-foreground">{guest ? 'You are using Smart Snack without an account. Your data is kept in this browser.' : `Signed in as ${session?.name} (${session?.email}). Your suggestion history is saved to your account; everything else stays in this browser.`}</p>
         <p className="mt-2 text-sm text-muted-foreground">Your password stops someone opening your account in this app. What you save isn't encrypted, though: anyone who can get into this browser's files could read it, so use your own browser profile on a shared computer.</p>
         <div className="mt-4 flex flex-wrap gap-3">
-          <Button variant="secondary" onClick={downloadMyData}><DownloadIcon className="h-4 w-4" />Download my data</Button>
+          <Button variant="secondary" onClick={() => void downloadMyData()}><DownloadIcon className="h-4 w-4" />Download my data</Button>
           <Button variant="secondary" onClick={logOut}><LogOutIcon className="h-4 w-4" />{guest ? 'Leave guest mode' : 'Log out'}</Button>
           <Button variant="danger" onClick={() => (confirmDelete ? void deleteMyData().then(ok => { if (!ok) { setConfirmDelete(false); toast("Couldn't reach Smart Snack, so nothing was deleted. Try again when you're online."); } }) : setConfirmDelete(true))}><Trash2Icon className="h-4 w-4" />{confirmDelete ? 'Tap again to delete everything' : guest ? 'Clear guest data' : 'Delete my account'}</Button>
         </div>

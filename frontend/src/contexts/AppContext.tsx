@@ -35,7 +35,7 @@ type UserContextType = {
   logOut: () => void;
   /** false when the server could not delete the account (nothing is deleted then). */
   deleteMyData: () => Promise<boolean>;
-  downloadMyData: () => void;
+  downloadMyData: () => Promise<void>;
   setProfile: (profile: UserProfile) => void;
   updateProfile: (patch: Partial<UserProfile>) => void;
   logSnack: (snack: SnackDetails, mood: LoggedSnack['mood'], satisfaction: number) => void;
@@ -194,9 +194,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void forgetOfflineCopies(); setSessionId(null);
     return true;
   };
-  const downloadMyData = () => {
+  const downloadMyData = async () => {
     if (!sessionId || !session) return;
-    const data = { ...exportData(kv, sessionId), account: { name: session.name, email: session.email } };
+    // Signed in, the suggestion history kept on the server is part of "my data" too, not only this browser's copy.
+    let accountHistory: unknown;
+    if (isServerUser) accountHistory = await server.loadHistory().catch(() => 'Could not reach Smart Snack: download again when online to include it.');
+    const data = { ...exportData(kv, sessionId), account: { name: session.name, email: session.email }, ...(isServerUser ? { accountHistory } : {}) };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement('a'), { href: url, download: 'smart-snack-data.json' });

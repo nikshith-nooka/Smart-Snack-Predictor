@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, uniqueEmail } from './app';
 
 // Signed in, the suggestions you were shown are saved to your account (Cloudflare D1 through the Worker), so /history
@@ -48,6 +49,14 @@ test('suggestions are saved to the account and show on /history in another brows
   expect(await page2.evaluate(() => document.cookie)).not.toContain('session');
   const stored = await page2.evaluate(() => JSON.stringify(localStorage));
   expect(stored).not.toMatch(/token|correct horse/i);
+
+  // "Download my data" on this second device includes the history kept on the account, not only this browser's copy.
+  await page2.goto('/settings');
+  const download = page2.waitForEvent('download');
+  await page2.getByRole('button', { name: 'Download my data' }).click();
+  const file = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
+  expect(file.account.email).toBe(email);
+  expect(file.accountHistory[0].label).toMatch(/crunchy/i);
   await other.close();
 });
 
