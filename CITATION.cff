@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Smart Snack Predictor"
+type: software
+authors:
+  - family-names: "Nooka"
+    given-names: "Nikshith"
+    affiliation: "Malla Reddy University"
+repository-code: "https://github.com/nikshith-nooka/Smart-Snack-Predictor"
+url: "https://smartsnack.nikshith.cv"
+abstract: "A web app that grades snacks A to E with a model trained to reproduce Nutri-Score, suggests snacks that fit a diet and avoid list, and scans barcodes."
+keywords:
+  - nutrition
+  - nutri-score
+  - recommender
+  - machine learning
+date-released: "2026-12-21"
