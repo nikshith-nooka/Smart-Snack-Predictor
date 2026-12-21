@@ -30,6 +30,8 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     // The key journeys again on a phone: bottom tab bar, filter drawer, fixed action bar.
     { name: 'mobile', use: { ...devices['Pixel 7'] }, grep: /@key/ },
+    // The key journeys in Firefox too: CI sets PW_FIREFOX (the local Firefox build doesn't start on every Mac).
+    ...(process.env.PW_FIREFOX ? [{ name: 'firefox', use: { ...devices['Desktop Firefox'] }, grep: /@key/ }] : []),
   ],
   webServer: [
     {

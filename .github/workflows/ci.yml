@@ -136,18 +136,19 @@ jobs:
         id: browsers
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          key: playwright-chromium-firefox-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox
       - if: steps.browsers.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install-deps chromium firefox
       # playwright.config.ts builds the app, serves it with vite preview and starts the API on the fixture catalogue.
       # No third-party calls: the photo proxy is pointed at a closed port and the recogniser is off.
-      - name: Tests (desktop and Pixel 7)
+      - name: Tests (desktop, Pixel 7 and Firefox)
         run: npx playwright test
         env:
           PYTHON: python
           PLAYWRIGHT_JUNIT_OUTPUT_NAME: junit.xml
+          PW_FIREFOX: '1'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
