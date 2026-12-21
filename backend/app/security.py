@@ -35,7 +35,8 @@ MAX_JSON_BODY = 64 * 1024
 
 # Content Security Policy for the built frontend (also set by `vite preview` in frontend/vite.config.ts; a test
 # keeps the two equal). No inline scripts or styles, no other origins: photos come through /api/product-photo.
-APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
+# 'wasm-unsafe-eval' lets the journal's voice input run its speech model (WebAssembly); it allows no JavaScript eval.
+APP_CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
            "connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; "
            "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 API_CSP = "default-src 'none'; frame-ancestors 'none'"

@@ -23,10 +23,8 @@ import { ErrorText,
   SourceTag,
 } from './ui';
 import { PreferenceFields } from './Onboarding';
+import { canRecord, cleanTranscript, loadTranscriber, toSamples } from '../lib/voice';
 
-// Web Speech API (browser-provided, optional).
-const SpeechRecognitionCtor = (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition
-  || (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
 
 const MOODS: Mood[] = ['Happy', 'Calm', 'Energetic', 'Neutral', 'Tired', 'Stressed', 'Sad'];
 const fmt = (v?: number | null) => (v == null ? '–' : String(Math.round(v * 10) / 10));
@@ -1007,25 +1005,46 @@ export const JournalPage = () => {
   const { profile, addJournalEntry, journalEntries, recordHistory } = useUser();
   const open = useOpenSnack();
   const [text, setText] = useState('');
-  const [listening, setListening] = useState(false);
+  // Voice: recording, then Whisper tiny in the browser (lib/voice.ts). `voice` is what the microphone is doing.
+  const [voice, setVoice] = useState<'idle' | 'recording' | 'working'>('idle');
+  const [voiceNote, setVoiceNote] = useState('');
+  const recorder = useRef<MediaRecorder | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ mood: Mood; source: 'model' | 'rules'; snack: GeneratedSnack } | null>(null);
-  const rec = useRef<{ start: () => void; stop: () => void; onresult: unknown; onerror: unknown; onend: unknown } | null>(null);
 
-  const mic = () => {
-    if (!SpeechRecognitionCtor) return;
-    if (!rec.current) {
-      const r = new (SpeechRecognitionCtor as new () => typeof rec.current & { lang: string; interimResults: boolean })();
-      r!.lang = 'en-US'; r!.interimResults = false;
-      rec.current = r;
+  const mic = async () => {
+    if (voice === 'recording') { recorder.current?.stop(); return; }
+    if (voice !== 'idle') return;
+    setError(''); setVoiceNote('');
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch {
+      setVoiceNote('The microphone is blocked or missing. Allow it for this site, or type instead.'); return;
     }
-    const r = rec.current!;
-    if (listening) { r.stop(); setListening(false); return; }
-    r.onresult = (e: { results: { 0: { 0: { transcript: string } } } }) => { setText(e.results[0][0].transcript); setListening(false); };
-    r.onerror = () => { setError("We couldn't hear that. Try again or type instead."); setListening(false); };
-    r.onend = () => setListening(false);
-    r.start(); setListening(true);
+    // The model downloads while you speak (once; afterwards it is kept for offline use).
+    const model = loadTranscriber(pct => setVoiceNote(`Getting the speech model ready, once: ${pct}%`));
+    model.catch(() => undefined);
+    const chunks: Blob[] = [];
+    const r = new MediaRecorder(stream);
+    recorder.current = r;
+    r.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    r.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      setVoice('working');
+      try {
+        const asr = await model;
+        setVoiceNote('Writing down what you said…');
+        const out = await asr(await toSamples(new Blob(chunks, { type: r.mimeType })));
+        const said = cleanTranscript((Array.isArray(out) ? out[0] : out).text);
+        if (said) { setText(t => (t.trim() ? `${t.trim()} ${said}` : said)); setVoiceNote(''); }
+        else setVoiceNote("We couldn't hear any words. Try again closer to the microphone, or type instead.");
+      } catch {
+        setVoiceNote(navigator.onLine
+          ? "Voice input couldn't start. Try again, or type instead."
+          : 'Voice input needs a connection the first time, to download its speech model. Type instead for now.');
+      } finally { setVoice('idle'); }
+    };
+    r.start(); setVoice('recording');
   };
 
   const submit = async (e?: React.FormEvent) => {
@@ -1050,10 +1069,11 @@ export const JournalPage = () => {
           <label htmlFor="journal" className="mb-2 block text-sm font-semibold">How are you feeling today?</label>
           <div className="relative">
             <textarea id="journal" value={text} onChange={e => setText(e.target.value)} rows={4} maxLength={2000} placeholder="Long day at work, a bit tired and stressed…" className={`${inputClass} resize-none pr-14`} />
-            {SpeechRecognitionCtor ? (
-              <IconButton label={listening ? 'Stop listening' : 'Speak instead of typing'} onClick={mic} aria-pressed={listening} className={`absolute right-2 top-2 ${listening ? 'bg-danger-soft text-danger' : ''}`}><MicIcon /></IconButton>
+            {canRecord() ? (
+              <IconButton label={voice === 'recording' ? 'Stop recording' : 'Speak instead of typing'} onClick={() => void mic()} disabled={voice === 'working'} aria-pressed={voice === 'recording'} className={`absolute right-2 top-2 ${voice === 'recording' ? 'bg-danger-soft text-danger' : ''}`}>{voice === 'working' ? <Spinner /> : <MicIcon />}</IconButton>
             ) : null}
           </div>
+          {(voice === 'recording' || voiceNote) && <p className="mt-2 text-sm text-muted-foreground" role="status">{voice === 'recording' && !voiceNote ? 'Listening… press the microphone again when you are done.' : voiceNote}</p>}
           <Button type="submit" className="mt-4 w-full" loading={busy}>Suggest a snack</Button>
         </form>
       </Card>
