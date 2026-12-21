@@ -157,6 +157,13 @@ test('log in rotates the session: a new token each time, and the one held before
   assert.equal((await (await call('/api/auth/me', { cookie: second })).json()).user.email, 'rotate@example.com');
 });
 
+test('the speech-model route only fetches the Whisper tiny model and ONNX Runtime files (no open proxy)', async () => {
+  for (const path of ['/api/ml/hf/someone/else/resolve/main/x.onnx', '/api/ml/cdn/npm/left-pad@1.0.0/dist/index.js',
+    '/api/ml/hf/onnx-community/whisper-tiny.en/resolve/main/../../../x', '/api/ml/other', '/api/ml/cdn/npm/onnxruntime-web@1.0.0/dist/evil.js'])
+    assert.equal((await call(path)).status, 404, path);
+  assert.equal((await call('/api/ml/hf/onnx-community/whisper-tiny.en/resolve/main/config.json', { method: 'POST', body: {} })).status, 405);
+});
+
 test("the Worker's list of app screens matches App.tsx, so only unknown paths get a 404", async () => {
   const { APP_ROUTES } = await import('./worker.js');
   const { readFileSync } = await import('node:fs');

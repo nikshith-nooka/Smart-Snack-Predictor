@@ -12,6 +12,26 @@ async function visitorId(ip, secret) {
   return [...new Uint8Array(mac, 0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Voice input's speech model (Whisper tiny, transformers.js), fetched through this site so the page's CSP stays 'self'.
+ * Only these files: the model on Hugging Face, and ONNX Runtime's WebAssembly from jsDelivr. Kept a month in the edge
+ * cache; the browser's service worker keeps its own copy for offline use. */
+const ML = [
+  [/^\/api\/ml\/hf\/(onnx-community\/whisper-tiny\.en\/resolve\/[\w.-]+\/[\w./-]+)$/, 'https://huggingface.co/'],
+  [/^\/api\/ml\/cdn\/(npm\/onnxruntime-web@[\w.-]+\/dist\/ort-wasm-[\w.-]+\.(?:mjs|wasm))$/, 'https://cdn.jsdelivr.net/'],
+];
+async function modelFile(url, ctx) {
+  const hit = ML.map(([re, host]) => [url.pathname.match(re), host]).find(([m]) => m);
+  if (!hit || url.pathname.includes('..')) return error(404, 'Not found');
+  const kept = await caches.default.match(url.href);
+  if (kept) return kept;
+  const res = await fetch(hit[1] + hit[0][1]);
+  if (!res.ok) return error(res.status === 404 ? 404 : 502, 'The speech model could not be fetched. Try again later.');
+  const type = url.pathname.endsWith('.mjs') ? 'text/javascript' : url.pathname.endsWith('.json') ? 'application/json' : 'application/octet-stream';
+  const out = new Response(res.body, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+  ctx.waitUntil(caches.default.put(url.href, out.clone()));
+  return out;
+}
+
 /** The app's screens (frontend/src/App.tsx; worker.test.mjs keeps the two in step). Any other path still gets the app,
  * which shows its "page not found" screen, but with status 404 so search engines and link checkers see a real 404. */
 export const APP_ROUTES = /^\/(|signup|login|setup|home|dashboard|discover|ideas|generator|scan|scanner|snack\/[^/]+|saved|history|log|stats|analytics|pantry|journal|compare|challenges|settings|more|about)\/?$/;
@@ -30,6 +50,7 @@ export default {
       return new Response(page.body, { status: 404, headers });
     }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return error(405, 'Method Not Allowed');
+    if (url.pathname.startsWith('/api/ml/')) return request.method === 'GET' ? modelFile(url, ctx) : error(405, 'Method Not Allowed');
     const visitor = await visitorId(request.headers.get('CF-Connecting-IP') ?? 'unknown', env.SNACK_PROXY_SECRET || 'local');
     const own = await handleAccount(request, env, visitor);
     if (own) return own;
