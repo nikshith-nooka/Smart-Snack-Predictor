@@ -20,6 +20,7 @@
     "recharts": "^3.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^22.14.0",
     "@types/react": "^19.1.0",
