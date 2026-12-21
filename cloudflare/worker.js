@@ -22,13 +22,17 @@ const ML = [
 async function modelFile(url, ctx) {
   const hit = ML.map(([re, host]) => [url.pathname.match(re), host]).find(([m]) => m);
   if (!hit || url.pathname.includes('..')) return error(404, 'Not found');
-  const kept = await caches.default.match(url.href);
+  const key = `${url.origin}${url.pathname}?v=2`; // v=2: answers before 2 had the wrong type for .wasm
+  const kept = await caches.default.match(key);
   if (kept) return kept;
   const res = await fetch(hit[1] + hit[0][1]);
   if (!res.ok) return error(res.status === 404 ? 404 : 502, 'The speech model could not be fetched. Try again later.');
-  const type = url.pathname.endsWith('.mjs') ? 'text/javascript' : url.pathname.endsWith('.json') ? 'application/json' : 'application/octet-stream';
-  const out = new Response(res.body, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000, immutable', 'X-Content-Type-Options': 'nosniff' } });
-  ctx.waitUntil(caches.default.put(url.href, out.clone()));
+  const ext = url.pathname.split('.').pop();
+  const type = { mjs: 'text/javascript', json: 'application/json', wasm: 'application/wasm' }[ext] ?? 'application/octet-stream';
+  const headers = { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000', 'X-Content-Type-Options': 'nosniff' };
+  if (res.headers.has('Content-Length')) headers['Content-Length'] = res.headers.get('Content-Length'); // progress, and one buffer
+  const out = new Response(res.body, { headers });
+  ctx.waitUntil(caches.default.put(key, out.clone()));
   return out;
 }
 
