@@ -1,10 +1,20 @@
 # Smart Snack Predictor
 
-[![CI](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml)
+![Smart Snack Predictor: health grades A to E per 100 g](docs/banner.svg)
+
+[![CI](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nikshith-nooka/Smart-Snack-Predictor/actions/workflows/ci.yml)
+[![Live](https://img.shields.io/badge/live-smartsnack.nikshith.cv-2e7d32)](https://smartsnack.nikshith.cv)
+[![Licence](https://img.shields.io/badge/licence-not%20chosen%20yet-lightgrey)](#data-sources-and-licences)
+
+**In short:**
+
+- Gives any snack a health grade from A to E, with the per-100 g numbers behind it and a healthier swap of the same kind.
+- Suggests snacks that fit your diet and leave out what you avoid, for a craving, a mood, an activity or your pantry.
+- Scan a barcode, search by name, or ask the help box on the About page; your data stays in your browser unless you make an account.
 
 Know your snack before the first bite. Smart Snack gives every snack a health grade from A to E, suggests snacks that fit your diet and skip what you're allergic to, explains each suggestion with numbers per 100 g, and points to a healthier swap of the same kind. Scan a barcode, search by name, or tell it what you're craving or how you feel.
 
-Run it on your own machine and your diet, log, journal and photos stay on it (only product photos are fetched from Open Food Facts, and the optional microphone button uses your browser's own speech service). The hosted version at https://smartsnack.nikshith.cv uses Cloudflare for the pages and Hugging Face for the snack service ([what that means for your data](docs/deploy.md#what-the-hosted-version-sees)). No API key is needed. An account is optional: it keeps your suggestion history on the site's server (Cloudflare D1) so it follows you to another device, and everything else stays in the browser. suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
+Run it on your own machine and your diet, log, journal and photos stay on it (only product photos are fetched from Open Food Facts, and the journal's optional microphone runs a Whisper tiny speech model inside your browser, downloaded once). The hosted version at https://smartsnack.nikshith.cv uses Cloudflare for the pages and Hugging Face for the snack service ([what that means for your data](docs/deploy.md#what-the-hosted-version-sees)). No API key is needed. An account is optional: it keeps your suggestion history on the site's server (Cloudflare D1) so it follows you to another device, and everything else stays in the browser. suggestions come from a real nutrition dataset (Open Food Facts and USDA), grades and moods from small models trained on that data, and everything else from written rules that the app shows you. Nutrition facts are never invented. When a value is missing, the app says so, and allergy filtering is always described as best-effort.
 
 ![Home on a desktop: today's homemade idea, calories logged today, and snacks picked for you with their grades](docs/screenshots/desktop-home-light.webp)
 
@@ -112,11 +122,23 @@ One request, from tapping **Show me ideas** to the answer:
 
 ![Request flow: the app posts diet, allergies, craving, mood and taste to the Cloudflare Worker, which adds the secret and a scrambled visitor id; the Space front checks the secret; FastAPI checks the input and the rate limit, the catalogue filters and ranks, the grade model grades each pick with reasons, and the answer returns without being stored; if the Space is asleep the Worker answers 503 and the app tries again every 5 seconds](docs/request-flow.svg)
 
-There is no SQL database, so there are no migrations. Storage is:
+The same, as text:
+
+```mermaid
+flowchart LR
+  B["Browser: React PWA<br/>localStorage, service worker,<br/>help box, Whisper tiny (voice)"] -->|HTTPS| W["Cloudflare Worker<br/>nikshith-smartsnack"]
+  W -->|/api/auth, /api/history| D[("Cloudflare D1<br/>users, sessions, history")]
+  W -->|/api/ml/* model files| H["Hugging Face Hub + jsDelivr<br/>(allowlisted, cached)"]
+  W -->|other /api/* + secret| S["Hugging Face Space<br/>FastAPI"]
+  S --> M["Catalogue parquet, recipes,<br/>grade and mood models, SigLIP"]
+  S -->|product photos| O["Open Food Facts"]
+```
+
+The catalogue has no SQL database; the accounts database (D1) has its schema in [cloudflare/migrations](cloudflare/migrations). Storage is:
 
 - **Server:** files under `backend/`, read into pandas when the API starts. These are `data/processed/*.parquet` (Open Food Facts snacks, USDA SR Legacy whole foods, USDA FNDDS dishes), `recipes/recipes.json`, `estimates.json` and `photos/`, and `models/*.joblib` plus the `models/siglip/` weights.
 - **Server (Cloudflare D1, only with an account):** `users` (name, email, salted PBKDF2 hash), `sessions` (hashed tokens, 30 days), `history` (the suggestion sets you were shown) and `auth_attempts` (rate-limit counters). The schema is in [cloudflare/migrations](cloudflare/migrations).
-- **Browser:** `localStorage` holds the signed-in user's name and email (never a token) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. **Delete my account** (or **Clear guest data**) removes all of it, and the offline copies too. The server keeps no user data. The profile is sent with each request that needs it and is not stored.
+- **Browser:** `localStorage` holds the signed-in user's name and email (never a token) and, per account, the profile, snack log, coins, challenges, journal entries, saved snacks and suggestion history, plus the theme. Data saved by older versions moves to the guest space once. **Delete my account** (or **Clear guest data**) removes all of it, and the offline copies too. The Python API keeps no user data; D1 keeps only the account rows above. The profile is sent with each request that needs it and is not stored.
 - **Photo cache:** Open Food Facts product photos are fetched by the backend the first time they are shown and kept in `backend/data/photo_cache/` (gitignored), so the browser never calls Open Food Facts directly.
 
 | Path | Contents |
@@ -243,7 +265,7 @@ No `.env` is needed. `backend/Dockerfile` builds the API image (Python 3.12 slim
 
 ### Deployment
 
-The live app is published by hand: `npm run deploy` in `frontend/` for the pages and the Worker ([cloudflare/README.md](cloudflare/README.md)), and `publish.py` for the API ([deploy/huggingface/README.md](deploy/huggingface/README.md)). [docs/deploy.md](docs/deploy.md) says what the hosts see and covers the other options (GitHub Pages, a Docker Space, Fly.io), which are not in use.
+The live app is published by hand: `npm run deploy` in `frontend/` for the pages and the Worker ([cloudflare/README.md](cloudflare/README.md)), and `publish.py` for the API ([deploy/huggingface/README.md](deploy/huggingface/README.md)). [docs/deploy.md](docs/deploy.md) says what the hosts see and covers the other options (GitHub Pages, a Docker Space, Fly.io), which are not in use. The accounts database is backed up by hand with `npx wrangler@4 d1 export smartsnack --remote --output ~/code/nikshith/_backups/smartsnack-$(date +%F).sql`, to a folder outside the repository (the file holds emails and password hashes); see [cloudflare/README.md](cloudflare/README.md).
 
 ### Tests
 
@@ -251,8 +273,11 @@ The live app is published by hand: `npm run deploy` in `frontend/` for the pages
 cd backend && .venv/bin/python -m pytest      # cleaning rules, no leakage, models, every endpoint, recipes, photo scan, security
 cd frontend && npx tsc --noEmit && npm test && npm run build   # type check, Vitest, production build
 cd frontend && npm run e2e                    # Playwright journeys, desktop and Pixel 7 (first time: npx playwright install chromium; needs npm ci in cloudflare/)
-cd cloudflare && npm ci && npm test           # Worker: cookie flags, user A can't read user B's history, CSRF, validation, rate limits
+cd cloudflare && npm ci && npm test           # Worker: cookie flags, session rotation, user A can't read user B's history, CSRF, validation, rate limits
+LIVE_URL=https://smartsnack.nikshith.cv npm run test:live   # in cloudflare/: the same checks over HTTPS, at most once per 15 minutes
 ```
+
+The end-to-end suite also runs axe on every screen in light and dark (0 serious or critical issues allowed), checks that no screen scrolls sideways at 320 px, and checks the help box offline. CI writes JUnit XML for every test job and uploads it as an artifact.
 
 `backend/tests/test_smoke.py` runs against a small fixture catalogue in `backend/tests/fixtures/` (600 products, rebuilt with `python -m ml.make_fixture`), so it needs none of the gitignored data. Tests that need the full catalogue skip without it.
 
@@ -381,7 +406,22 @@ Most of the old time was not the text scan: each one-row grade prediction starte
 
 **Data:** 354,052 snack barcodes (344,036 distinct products), 4,705 USDA whole foods, 193 MyPlate snack recipes and 32 typical-ingredient estimates. See [DATASET.md](DATASET.md).
 
-**Offline check:** the API was run with all outbound network access denied, and every endpoint plus every page was exercised. At runtime only Open Food Facts product photos (which fall back to a placeholder) and the browser's own speech recognition use the internet. This check was done before the recipes and the photo recogniser were added. Both read only local files.
+**Offline check:** the API was run with all outbound network access denied, and every endpoint plus every page was exercised. At runtime only Open Food Facts product photos (which fall back to a placeholder) use the internet; since December 2026 the journal's voice input also downloads its speech model once (through the Worker on the live site). This check was done before the recipes and the photo recogniser were added. Both read only local files.
+
+## AI map
+
+| Feature | Kind | What runs | Online or offline |
+|---|---|---|---|
+| Health grade A–E | Ours (trained) | HistGradientBoosting on per-100 g nutrients ([model card](MODEL_CARD_NUTRISCORE.md)) | Server |
+| Mood from a journal entry | Rules, then ours (trained) | Keyword rules first, then a text classifier trained on GoEmotions ([model card](MODEL_CARD_MOOD.md)) | Server |
+| Photo recogniser | Pretrained | SigLIP zero-shot over 191 snacks, only when the server has it installed ([model card](MODEL_CARD_VISION.md)) | Server |
+| Barcode in a photo | Library | zxing-cpp | Server |
+| Voice input (journal) | Pretrained | Whisper tiny (English, 8-bit) in the browser through transformers.js and ONNX Runtime | Downloads about 41 MB once, then offline |
+| Ask about Smart Snack (About page) | Rules | BM25 retrieval over the app's own written answers; it answers about this app only and says when it doesn't know | Offline |
+| Suggestions, swaps, search, taste, challenges | Rules | Written filters and rankings, shown in the app | Server (taste in the browser) |
+| Gemini | Not used | No key is configured | n/a |
+
+The help box was checked on 20 questions written for it (20 of 20 right, after tuning its keywords on those same questions) and on 10 it had not seen (8 right; the other 2 got "I don't have an answer", never a wrong one): [help.test.ts](frontend/src/lib/help.test.ts).
 
 ## Design
 
@@ -445,6 +485,8 @@ File versions and checksums are listed in [DATASET.md](DATASET.md).
 - Offline mode needs the app to have been opened online once, and the install prompt only appears in browsers that offer it (Chrome, Edge, Android). Safari users add it from the share menu.
 
 ## Future work
+
+- Choose a licence for the code (none yet, so all rights are reserved).
 
 - Move the frontend to Tailwind 4, Vite 8 and TypeScript 7 (the open Dependabot update doesn't build without it).
 - Retrain both scikit-learn models when moving to scikit-learn 1.10: the saved files load there, with a version warning.

@@ -32,6 +32,16 @@ New migrations go in `migrations/NNNN_name.sql` and are applied with the same co
 
 **Local and tests:** `npm ci && npm test` runs the Worker in Miniflare against a local D1 built from `migrations/`. `LIVE_URL=https://smartsnack.nikshith.cv npm run test:live` runs the checks that are visible over HTTP (cookie flags, isolation between users, CSRF, validation, SQL as text, log-in answers and limit, log-out, delete account) against a deployed site, with two throwaway accounts it deletes at the end; run it at most once per 15 minutes from one address. `API_URL=http://127.0.0.1:8000 node dev.mjs` serves the same Worker at http://127.0.0.1:8788 for `npm run dev` and Playwright.
 
+**Backup (by hand, no schedule):** export the accounts database to a folder outside every repository, because the file holds emails and password hashes; never commit it.
+
+```bash
+npx wrangler@4 d1 export smartsnack --remote --output ~/code/nikshith/_backups/smartsnack-$(date +%F).sql
+```
+
+Restore into a new database with `npx wrangler@4 d1 execute <db> --remote --file <that file>`. The schema itself always comes from `migrations/` in git.
+
+**Speech model route:** `GET /api/ml/hf/onnx-community/whisper-tiny.en/resolve/…` and `GET /api/ml/cdn/npm/onnxruntime-web@<version>/dist/ort-wasm-…` fetch the journal's voice model and ONNX Runtime, keep them a month in Cloudflare's cache, and answer 404 for any other path.
+
 **Domain:** the `smartsnack` DNS record must be **Proxied** in Cloudflare; the site is attached to `smartsnack.nikshith.cv/*`.
 
 **Undo a bad release:** `npx wrangler@4 rollback --name nikshith-smartsnack`.

@@ -1,6 +1,6 @@
 # Security and threat model
 
-Smart Snack Predictor is a single FastAPI process that serves a React app and a JSON API under `/api`. It has no database, no API keys, no server-side accounts and no third-party calls from the browser, except the browser's own speech service if you use the journal's microphone button. The live app puts a Cloudflare Worker in front of it ([The live app](#the-live-app)). This page covers what data exists, where it lives, where trust changes hands, and how each risk is handled. The code is in `backend/app/security.py` (shared guards) and `backend/app/main.py` (per-endpoint checks). The tests are in `backend/tests/test_security.py`.
+Smart Snack Predictor is a single FastAPI process that serves a React app and a JSON API under `/api`. It has no database, no API keys, no server-side accounts and no third-party calls from the browser (the journal's voice input runs its speech model in the browser; on the live site its files come through the Worker's allowlisted `/api/ml/` route). The live app puts a Cloudflare Worker in front of it ([The live app](#the-live-app)). This page covers what data exists, where it lives, where trust changes hands, and how each risk is handled. The code is in `backend/app/security.py` (shared guards) and `backend/app/main.py` (per-endpoint checks). The tests are in `backend/tests/test_security.py`.
 
 ## What data exists and where it lives
 
