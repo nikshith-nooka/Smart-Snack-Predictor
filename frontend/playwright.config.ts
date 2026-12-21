@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
 // to the placeholder. Run with `npm run e2e`; PYTHON picks the interpreter (default backend/.venv/bin/python).
 const API_PORT = 8765;
 const WORKER_PORT = 8766;
-const WEB_PORT = 4317;
+const WEB_PORT = Number(process.env.WEB_PORT) || 4317; // WEB_PORT=... when another app holds 4317
 const CI = !!process.env.CI;
 
 export default defineConfig({
