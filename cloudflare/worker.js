@@ -16,16 +16,16 @@ async function visitorId(ip, secret) {
  * Only these files: the model on Hugging Face, and ONNX Runtime's WebAssembly from jsDelivr. Kept a month in the edge
  * cache; the browser's service worker keeps its own copy for offline use. */
 const ML = [
-  [/^\/api\/ml\/hf\/(onnx-community\/whisper-tiny\.en\/resolve\/[\w.-]+\/[\w./-]+)$/, 'https://huggingface.co/'],
-  [/^\/api\/ml\/cdn\/(npm\/onnxruntime-web@[\w.-]+\/dist\/ort-wasm-[\w.-]+\.(?:mjs|wasm))$/, 'https://cdn.jsdelivr.net/'],
+  { path: /^\/api\/ml\/hf\/(onnx-community\/whisper-tiny\.en\/resolve\/[\w.-]+\/[\w./-]+)$/, origin: 'https://huggingface.co/' },
+  { path: /^\/api\/ml\/cdn\/(npm\/onnxruntime-web@[\w.-]+\/dist\/ort-wasm-[\w.-]+\.(?:mjs|wasm))$/, origin: 'https://cdn.jsdelivr.net/' },
 ];
 async function modelFile(url, ctx) {
-  const hit = ML.map(([re, host]) => [url.pathname.match(re), host]).find(([m]) => m);
-  if (!hit || url.pathname.includes('..')) return error(404, 'Not found');
+  const rule = ML.find(r => r.path.test(url.pathname));
+  if (!rule || url.pathname.includes('..')) return error(404, 'Not found');
   const key = `${url.origin}${url.pathname}?v=2`; // v=2: answers before 2 had the wrong type for .wasm
   const kept = await caches.default.match(key);
   if (kept) return kept;
-  const res = await fetch(hit[1] + hit[0][1]);
+  const res = await fetch(rule.origin + url.pathname.match(rule.path)[1]);
   if (!res.ok) return error(res.status === 404 ? 404 : 502, 'The speech model could not be fetched. Try again later.');
   const ext = url.pathname.split('.').pop();
   const type = { mjs: 'text/javascript', json: 'application/json', wasm: 'application/wasm' }[ext] ?? 'application/octet-stream';
