@@ -1,12 +1,12 @@
 # Pinned: saved models are only guaranteed to load with the scikit-learn they were trained with.
-fastapi==0.166.0
-uvicorn[standard]==0.56.0
-python-multipart==0.0.34
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
 pydantic==2.14.4
 pandas==3.1.2
 pyarrow==26.0.1
 numpy==2.5.5
-scikit-learn==1.9.1
+scikit-learn==1.10.0
 joblib==1.6.0
 pillow==13.0.0
 zxing-cpp==3.2.2
