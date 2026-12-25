@@ -41,7 +41,11 @@ jobs:
       - name: Dependency audit
         run: |
           pip install pip-audit
-          pip-audit -r requirements.txt
+          # One advisory is ignored, by ID, until a fixed Pillow exists (remove with #14):
+          # CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9, Pillow ImageMath integer divide/modulo crash (moderate).
+          # 2026-12-26: every released Pillow is affected (13.0.0 is the latest), so there is nothing to bump to.
+          # The app opens uploaded photos with Image.open and load; nothing here calls ImageMath.
+          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   worker:
     name: Worker accounts and history (D1)
