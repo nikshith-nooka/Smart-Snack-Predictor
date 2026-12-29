@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The built app on nginx (unprivileged, port 8080). Build-time settings, both optional (docs/deploy.md):
 #   docker build -t smart-snack-web --build-arg VITE_API_URL=http://localhost:7860 --build-arg BASE_PATH=/ .
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
